@@ -1,0 +1,86 @@
+name: agent-harness CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Syntax check shell scripts
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' f; do
+            echo "bash -n $f"
+            bash -n "$f"
+          done < <(find . -type f \( -name '*.sh' -o -path '*/.githooks/pre-commit' \) \
+            -not -path './.git/*' -print0)
+
+      - name: Test block-use-effect.sh
+        run: |
+          set -euo pipefail
+          HOOK="./stacks/react/.cursor/hooks/block-use-effect.sh"
+          chmod +x "$HOOK"
+
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"src/App.tsx","new_string":"useEffect(() => {}, [])"}}' | "$HOOK")
+          assert_contains "useEffect in src/App.tsx" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"src/App.tsx","new_string":"const [x, setX] = useState(0);"}}' | "$HOOK")
+          assert_contains "useState in src/App.tsx" "$OUT" '"permission":"allow"'
+
+          OUT=$(printf '%s' '{broken' | "$HOOK")
+          assert_contains "malformed JSON" "$OUT" '"permission":"deny"'
+
+      - name: Test post-edit-lint.sh without node_modules
+        run: |
+          set -euo pipefail
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+          HOOK="$GITHUB_WORKSPACE/stacks/react/.cursor/hooks/post-edit-lint.sh"
+          chmod +x "$HOOK"
+          TMP=$(mktemp -d)
+          mkdir -p "$TMP/src"
+          printf '%s\n' 'export function App() { useEffect(() => {}, []); }' >"$TMP/src/App.tsx"
+          cd "$TMP"
+          OUT=$(printf '%s' '{"tool_input":{"path":"src/App.tsx"}}' | "$HOOK")
+          if printf '%s' "$OUT" | grep -q '^{}$'; then
+            echo "FAIL: post-edit-lint must not return empty {} without node_modules" >&2
+            echo "Got: $OUT" >&2
+            exit 1
+          fi
+          assert_contains "additional_context" "$OUT" '"additional_context"'
+          assert_contains "useEffect mention" "$OUT" 'useEffect'
+
+      - name: Test apply-harness.sh copies CI workflow
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          "$GITHUB_WORKSPACE/scripts/apply-harness.sh" react "$TMP"
+          test -f "$TMP/.github/workflows/ci.yml"
+          test -f "$TMP/.cursor/hooks.json"
+          test -x "$TMP/.cursor/hooks/block-use-effect.sh"
+          test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
+          test -f "$TMP/eslint.config.js"
