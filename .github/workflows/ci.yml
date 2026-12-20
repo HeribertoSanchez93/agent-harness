@@ -17,7 +17,7 @@ jobs:
           while IFS= read -r -d '' f; do
             echo "bash -n $f"
             bash -n "$f"
-          done < <(find . -type f \( -name '*.sh' -o -path '*/.githooks/pre-commit' \) \
+          done < <(find . -type f \( -name '*.sh' -o -path '*/.githooks/*' \) \
             -not -path './.git/*' -print0)
 
       - name: Test block-use-effect.sh
@@ -40,11 +40,61 @@ jobs:
           OUT=$(printf '%s' '{"tool_input":{"path":"src/App.tsx","new_string":"useEffect(() => {}, [])"}}' | "$HOOK")
           assert_contains "useEffect in src/App.tsx" "$OUT" '"permission":"deny"'
 
-          OUT=$(printf '%s' '{"tool_input":{"path":"src/App.tsx","new_string":"const [x, setX] = useState(0);"}}' | "$HOOK")
-          assert_contains "useState in src/App.tsx" "$OUT" '"permission":"allow"'
+          OUT=$(printf '%s' '{"tool_input":{"path":"app/page.tsx","new_string":"useEffect(() => {}, [])"}}' | "$HOOK")
+          assert_contains "useEffect in app/page.tsx" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"src/utils.mjs","new_string":"useLayoutEffect(() => {})"}}' | "$HOOK")
+          assert_contains "useLayoutEffect in src/utils.mjs" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"app/page.tsx","new_string":"const [x, setX] = useState(0);"}}' | "$HOOK")
+          assert_contains "useState in app/page.tsx" "$OUT" '"permission":"allow"'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":".cursor/hooks.json","new_string":"{}"}}' | "$HOOK")
+          assert_contains "edit .cursor/hooks.json" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"eslint.config.js","new_string":"export default []"}}' | "$HOOK")
+          assert_contains "edit eslint.config.js" "$OUT" '"permission":"deny"'
 
           OUT=$(printf '%s' '{broken' | "$HOOK")
           assert_contains "malformed JSON" "$OUT" '"permission":"deny"'
+
+      - name: Test block-shell-bypass.sh
+        run: |
+          set -euo pipefail
+          HOOK="./stacks/react/.cursor/hooks/block-shell-bypass.sh"
+          chmod +x "$HOOK"
+
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+
+          OUT=$(printf '%s' '{"command":"git commit --no-verify -m x"}' | "$HOOK")
+          assert_contains "git --no-verify" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"git config core.hooksPath /tmp/evil"}' | "$HOOK")
+          assert_contains "core.hooksPath" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"sed -i '\''s/a/b/'\'' src/App.tsx"}' | "$HOOK")
+          assert_contains "sed -i src/" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"echo '\''{}'\'' > .cursor/hooks.json"}' | "$HOOK")
+          assert_contains "echo > .cursor" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{broken' | "$HOOK")
+          assert_contains "malformed JSON shell" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"npm run lint"}' | "$HOOK")
+          assert_contains "npm run lint" "$OUT" '"permission":"allow"'
+
+          OUT=$(printf '%s' '{"command":"git status"}' | "$HOOK")
+          assert_contains "git status" "$OUT" '"permission":"allow"'
 
       - name: Test post-edit-lint.sh without node_modules
         run: |
@@ -74,13 +124,19 @@ jobs:
           assert_contains "additional_context" "$OUT" '"additional_context"'
           assert_contains "useEffect mention" "$OUT" 'useEffect'
 
-      - name: Test apply-harness.sh copies CI workflow
+      - name: Test apply-harness.sh react (git hooksPath + pre-push)
         run: |
           set -euo pipefail
           TMP=$(mktemp -d)
+          git init -q "$TMP"
           "$GITHUB_WORKSPACE/scripts/apply-harness.sh" react "$TMP"
           test -f "$TMP/.github/workflows/ci.yml"
           test -f "$TMP/.cursor/hooks.json"
           test -x "$TMP/.cursor/hooks/block-use-effect.sh"
+          test -x "$TMP/.cursor/hooks/block-shell-bypass.sh"
           test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
           test -f "$TMP/eslint.config.js"
+          test "$(git -C "$TMP" config --get core.hooksPath)" = ".githooks"
+          test -x "$TMP/.githooks/pre-push"
+          grep -q 'npm run lint' "$TMP/.githooks/pre-push"
+          grep -q 'npm run build' "$TMP/.githooks/pre-push"

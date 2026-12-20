@@ -1,6 +1,9 @@
 export default [
   {
-    files: ['src/**/*.{ts,tsx,js,jsx}'],
+    files: [
+      'src/**/*.{ts,tsx,js,jsx,mjs,cjs}',
+      'app/**/*.{ts,tsx,js,jsx,mjs,cjs}',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',

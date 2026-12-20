@@ -2,6 +2,14 @@
 
 Este directorio está preparado para futuras **reglas duras** y **hooks deterministas** del stack Java.
 
+## Reglas acordadas (futuras)
+
+### Hibernate / Spring Data: `findAll()` sin argumentos
+
+En repositorios JPA, **está prohibido** invocar `findAll()` **sin argumentos** (carga completa de la tabla en memoria). Está **permitido** el uso paginado `findAll(Pageable pageable)` y consultas acotadas (`findAllBy…`, `@Query` con `LIMIT`, etc.).
+
+Cuando el stack Java esté implementado, esta regla vivirá en hooks `preToolUse`, linters (p. ej. ArchUnit o SpotBugs custom) y en `AGENTS.md`.
+
 ## Planificado
 
 - **Checkstyle** y/o **SpotBugs**: calidad y bugs potenciales en CI y hooks locales.

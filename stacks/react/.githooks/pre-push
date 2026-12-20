@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [[ ! -f package.json ]]; then
+  echo "pre-push: no hay package.json; omitiendo lint/build." >&2
+  exit 0
+fi
+
+if ! npm run lint; then
+  echo "pre-push: npm run lint falló. Push rechazado." >&2
+  exit 1
+fi
+
+if ! npm run build; then
+  echo "pre-push: npm run build falló. Push rechazado." >&2
+  exit 1
+fi

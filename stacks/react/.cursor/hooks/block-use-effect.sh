@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# preToolUse: bloquea useEffect / useLayoutEffect en src/
+# preToolUse: bloquea useEffect/useLayoutEffect en src/ y app/; protege zonas del harness
 set -euo pipefail
 
 INPUT="$(cat)"
@@ -77,16 +77,32 @@ if (Array.isArray(ti.commands)) {
 }
 const text = chunks.join('\n');
 const norm = filePath.replace(/\\/g, '/');
-const isSrc =
-  /(^|\/)src\//.test(norm) && /\.(tsx?|jsx?)$/i.test(norm);
-const forbidden = isSrc && /\buse(?:Layout)?Effect\b/.test(text);
+const isProtected =
+  /(^|\/)\.cursor(\/|$)/.test(norm) ||
+  /(^|\/)\.githooks(\/|$)/.test(norm) ||
+  /eslint\.config/i.test(norm) ||
+  /(^|\/)\.github\/workflows(\/|$)/.test(norm);
+if (isProtected) {
+  console.log(JSON.stringify({
+    permission: 'deny',
+    user_message:
+      'Bloqueado: no se puede editar .cursor/, .githooks/, eslint.config ni .github/workflows/ desde el agente.',
+    agent_message:
+      'Zonas de seguridad del harness; estas rutas no son editables por herramientas del agente.',
+  }));
+  process.exit(0);
+}
+const isProduct =
+  ((/(^|\/)src\//.test(norm) || /(^|\/)app\//.test(norm)) &&
+    /\.(tsx?|jsx?|mjs|cjs)$/i.test(norm));
+const forbidden = isProduct && /\buse(?:Layout)?Effect\b/.test(text);
 if (forbidden) {
   console.log(JSON.stringify({
     permission: 'deny',
     user_message:
-      'Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en src/.',
+      'Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en src/ y app/.',
     agent_message:
-      'Regla dura de stacks/react: está prohibido usar useEffect o useLayoutEffect en src/. Usa valores derivados en render, manejadores de eventos o CSS/APIs declarativas.',
+      'Regla dura de stacks/react: está prohibido usar useEffect o useLayoutEffect en código de producto. Usa valores derivados en render, manejadores de eventos o CSS/APIs declarativas.',
   }));
 } else {
   console.log(JSON.stringify({ permission: 'allow' }));
@@ -136,18 +152,38 @@ for c in ti.get("commands") or []:
 
 text = "\n".join(chunks)
 norm = file_path.replace("\\", "/")
-is_src = bool(re.search(r"(^|/)src/", norm)) and bool(
-    re.search(r"\.(tsx?|jsx?)$", norm, re.I)
+is_protected = bool(
+    re.search(r"(^|/)\.cursor(/|$)", norm)
+    or re.search(r"(^|/)\.githooks(/|$)", norm)
+    or re.search(r"eslint\.config", norm, re.I)
+    or re.search(r"(^|/)\.github/workflows(/|$)", norm)
 )
-forbidden = is_src and bool(re.search(r"\buse(?:Layout)?Effect\b", text))
+if is_protected:
+    print(
+        json.dumps(
+            {
+                "permission": "deny",
+                "user_message": "Bloqueado: no se puede editar .cursor/, .githooks/, eslint.config ni .github/workflows/ desde el agente.",
+                "agent_message": "Zonas de seguridad del harness; estas rutas no son editables por herramientas del agente.",
+            },
+            ensure_ascii=False,
+        )
+    )
+    raise SystemExit(0)
+
+is_product = bool(
+    (re.search(r"(^|/)src/", norm) or re.search(r"(^|/)app/", norm))
+    and re.search(r"\.(tsx?|jsx?|mjs|cjs)$", norm, re.I)
+)
+forbidden = is_product and bool(re.search(r"\buse(?:Layout)?Effect\b", text))
 
 if forbidden:
     print(
         json.dumps(
             {
                 "permission": "deny",
-                "user_message": "Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en src/.",
-                "agent_message": "Regla dura de stacks/react: está prohibido usar useEffect o useLayoutEffect en src/. Usa valores derivados en render, manejadores de eventos o CSS/APIs declarativas.",
+                "user_message": "Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en src/ y app/.",
+                "agent_message": "Regla dura de stacks/react: está prohibido usar useEffect o useLayoutEffect en código de producto. Usa valores derivados en render, manejadores de eventos o CSS/APIs declarativas.",
             },
             ensure_ascii=False,
         )

@@ -1,6 +1,11 @@
 {
   "version": 1,
   "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "./.cursor/hooks/block-shell-bypass.sh"
+      }
+    ],
     "preToolUse": [
       {
         "command": "./.cursor/hooks/block-use-effect.sh",
