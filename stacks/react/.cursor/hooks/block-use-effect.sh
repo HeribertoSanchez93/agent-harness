@@ -4,13 +4,54 @@ set -euo pipefail
 
 INPUT="$(cat)"
 
+deny_security() {
+  local reason="$1"
+  if command -v node >/dev/null 2>&1; then
+    REASON="$reason" node <<'NODE'
+const reason = process.env.REASON || 'bloqueo por seguridad (fail-closed)';
+console.log(JSON.stringify({
+  permission: 'deny',
+  user_message: `Bloqueado por agent-harness (fail-closed): ${reason}`,
+  agent_message: `Hook block-use-effect: ${reason}. No se aplicó el cambio por seguridad.`,
+}));
+NODE
+  elif command -v python3 >/dev/null 2>&1; then
+    REASON="$reason" python3 <<'PY'
+import json, os
+reason = os.environ.get("REASON", "bloqueo por seguridad (fail-closed)")
+print(json.dumps({
+    "permission": "deny",
+    "user_message": f"Bloqueado por agent-harness (fail-closed): {reason}",
+    "agent_message": f"Hook block-use-effect: {reason}. No se aplicó el cambio por seguridad.",
+}, ensure_ascii=False))
+PY
+  else
+    printf '{"permission":"deny","user_message":"Bloqueado por agent-harness (fail-closed): %s","agent_message":"Hook block-use-effect: %s. No se aplicó el cambio por seguridad."}\n' \
+      "$reason" "$reason"
+  fi
+}
+
+if [[ -z "${INPUT// }" ]]; then
+  deny_security "entrada JSON vacía"
+  exit 0
+fi
+
+if ! command -v node >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+  deny_security "no hay node ni python3 para validar la entrada de forma segura"
+  exit 0
+fi
+
 evaluate() {
   if command -v node >/dev/null 2>&1; then
     NODE_INPUT="$INPUT" node <<'NODE'
 const raw = process.env.NODE_INPUT || '';
 let data;
 try { data = JSON.parse(raw); } catch {
-  console.log(JSON.stringify({ permission: 'allow' }));
+  console.log(JSON.stringify({
+    permission: 'deny',
+    user_message: 'Bloqueado por agent-harness (fail-closed): JSON de entrada malformado.',
+    agent_message: 'Hook block-use-effect: JSON malformado; bloqueo fail-closed.',
+  }));
   process.exit(0);
 }
 const ti = data.tool_input || data;
@@ -62,7 +103,11 @@ raw = os.environ.get("PYTHON_INPUT", "")
 try:
     data = json.loads(raw)
 except json.JSONDecodeError:
-    print(json.dumps({"permission": "allow"}))
+    print(json.dumps({
+        "permission": "deny",
+        "user_message": "Bloqueado por agent-harness (fail-closed): JSON de entrada malformado.",
+        "agent_message": "Hook block-use-effect: JSON malformado; bloqueo fail-closed.",
+    }, ensure_ascii=False))
     raise SystemExit(0)
 
 ti = data.get("tool_input", data)
@@ -113,7 +158,7 @@ PY
     return
   fi
 
-  echo '{"permission":"allow"}'
+  deny_security "no hay node ni python3 para validar la entrada de forma segura"
 }
 
 evaluate

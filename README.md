@@ -18,12 +18,18 @@ agent-harness/
 │   │   │   └── hooks/
 │   │   │       ├── block-use-effect.sh
 │   │   │       └── post-edit-lint.sh
+│   │   ├── .github/
+│   │   │   └── workflows/
+│   │   │       └── ci.yml    # CI de plantilla (npm ci, lint, build)
 │   │   └── .githooks/
 │   │       └── pre-commit
 │   ├── python/               # Espacio para Ruff, mypy y hooks futuros
 │   │   └── README.md
 │   └── java/                 # Espacio para Checkstyle, SpotBugs y hooks futuros
 │       └── README.md
+├── .github/
+│   └── workflows/
+│       └── ci.yml            # CI del repo harness (bash -n + pruebas de hooks)
 └── scripts/
     └── apply-harness.sh      # Aplicar un stack a un proyecto destino
 ```
@@ -57,7 +63,7 @@ El script:
 
 1. Valida que exista `stacks/<stack>`.
 2. Genera `<ruta-proyecto>/AGENTS.md` fusionando `base/AGENTS.md` y `stacks/<stack>/AGENTS.md`.
-3. Copia la configuración del stack (`eslint.config.js`, `.cursor/hooks.json`, scripts en `.cursor/hooks/`, `.githooks/`).
+3. Copia la configuración del stack (`eslint.config.js`, `.cursor/hooks.json`, scripts en `.cursor/hooks/`, `.githooks/`, y plantillas en `.github/workflows/` cuando el stack las incluya).
 4. Indica cómo activar los hooks de Git:
 
 ```bash
@@ -66,6 +72,17 @@ git config core.hooksPath .githooks
 ```
 
 Asegúrate de que el proyecto destino tenga las dependencias del stack (por ejemplo `eslint` y scripts `lint`/`build` en React).
+
+## CI/CD (GitHub Actions)
+
+Este repositorio incluye `.github/workflows/ci.yml`, que en cada `push` y `pull_request`:
+
+- Ejecuta `bash -n` sobre todos los scripts `.sh` y `.githooks/pre-commit`.
+- Prueba de forma automatizada `stacks/react/.cursor/hooks/block-use-effect.sh` (`deny` con `useEffect`, `allow` con `useState`, `deny` con JSON inválido / fail-closed).
+- Prueba `post-edit-lint.sh` sin `node_modules` (debe devolver `additional_context`, no `{}` silencioso).
+- Ejecuta `scripts/apply-harness.sh react` en un directorio temporal y verifica que se copien hooks, ESLint y `.github/workflows/ci.yml`.
+
+Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/react/.github/workflows/ci.yml` (`npm ci`, `npm run lint`, `npm run build` en `push`/`pull_request` hacia `main`).
 
 ## Stacks disponibles
 

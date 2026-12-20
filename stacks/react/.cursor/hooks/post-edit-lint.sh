@@ -4,6 +4,29 @@ set -euo pipefail
 
 INPUT="$(cat)"
 
+emit_additional_context() {
+  local msg="$1"
+  if command -v node >/dev/null 2>&1; then
+    MSG="$msg" node <<'NODE'
+const msg = process.env.MSG || '';
+console.log(JSON.stringify({ additional_context: msg }));
+NODE
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 - "$msg" <<'PY'
+import json, sys
+msg = sys.argv[1] if len(sys.argv) > 1 else ""
+print(json.dumps({"additional_context": msg}, ensure_ascii=False))
+PY
+  else
+    # Escapar comillas y saltos para JSON mínimo
+    local escaped
+    escaped="${msg//\\/\\\\}"
+    escaped="${escaped//\"/\\\"}"
+    escaped="${escaped//$'\n'/\\n}"
+    printf '{"additional_context":"%s"}\n' "$escaped"
+  fi
+}
+
 extract_path() {
   if command -v node >/dev/null 2>&1; then
     NODE_INPUT="$INPUT" node <<'NODE'
@@ -61,37 +84,49 @@ if [[ ! -f "$FILE_PATH" ]]; then
   exit 0
 fi
 
-ESLINT="./node_modules/.bin/eslint"
-if [[ ! -x "$ESLINT" ]]; then
+run_eslint() {
+  local eslint_bin="$1"
+  set +e
+  LINT_OUT="$("$eslint_bin" "$FILE_PATH" 2>&1)"
+  LINT_CODE=$?
+  set -e
+
+  if [[ $LINT_CODE -ne 0 ]]; then
+    emit_additional_context "ESLint falló en ${FILE_PATH}:
+${LINT_OUT}"
+    exit 0
+  fi
   echo '{}'
   exit 0
+}
+
+ESLINT_LOCAL="./node_modules/.bin/eslint"
+if [[ -x "$ESLINT_LOCAL" ]]; then
+  run_eslint "$ESLINT_LOCAL"
 fi
 
-set +e
-LINT_OUT="$("$ESLINT" "$FILE_PATH" 2>&1)"
-LINT_CODE=$?
-set -e
-
-if [[ $LINT_CODE -ne 0 ]]; then
-  if command -v node >/dev/null 2>&1; then
-    FILE_PATH="$FILE_PATH" LINT_OUT="$LINT_OUT" node <<'NODE'
-const file = process.env.FILE_PATH;
-const out = process.env.LINT_OUT || '';
-const msg = `ESLint falló en ${file}:\n${out}`;
-console.log(JSON.stringify({ additional_context: msg }));
-NODE
-  elif command -v python3 >/dev/null 2>&1; then
-    python3 - "$FILE_PATH" "$LINT_OUT" <<'PY'
-import json, sys
-file = sys.argv[1]
-out = sys.argv[2] if len(sys.argv) > 2 else ""
-msg = f"ESLint falló en {file}:\n{out}"
-print(json.dumps({"additional_context": msg}, ensure_ascii=False))
-PY
-  else
-    printf '{"additional_context":"ESLint falló en %s"}' "$FILE_PATH"
-  fi
-  exit 0
+if command -v eslint >/dev/null 2>&1; then
+  run_eslint "$(command -v eslint)"
 fi
 
-echo '{}'
+# Sin ESLint: verificación directa + aviso obligatorio (nunca omitir en silencio)
+FORBIDDEN_LINES=""
+if command -v grep >/dev/null 2>&1; then
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && FORBIDDEN_LINES+="${line}"$'\n'
+  done < <(grep -nE '\buse(Layout)?Effect\b' "$FILE_PATH" 2>/dev/null || true)
+fi
+
+MSG="agent-harness post-edit-lint: node_modules aún no está instalado (falta ./node_modules/.bin/eslint) y no hay eslint global en PATH."
+MSG+=" Ejecuta \`npm install && npm run lint\` antes de cerrar la tarea; el pre-commit y el CI también lo exigen."
+
+if [[ -n "$FORBIDDEN_LINES" ]]; then
+  MSG+="
+Coincidencias prohibidas (useEffect/useLayoutEffect) en ${FILE_PATH}:
+${FORBIDDEN_LINES}"
+else
+  MSG+="
+Archivo revisado sin ESLint: ${FILE_PATH} (no se detectaron useEffect/useLayoutEffect por grep, pero el lint formal sigue siendo obligatorio)."
+fi
+
+emit_additional_context "$MSG"

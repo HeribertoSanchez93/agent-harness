@@ -90,6 +90,19 @@ if [[ -d "$STACK_DIR/.githooks" ]]; then
   echo "  Copiado .githooks/"
 fi
 
+# .github/workflows (plantillas CI del stack)
+if [[ -d "$STACK_DIR/.github/workflows" ]]; then
+  mkdir -p "$TARGET/.github/workflows"
+  shopt -s nullglob
+  for wf in "$STACK_DIR/.github/workflows/"*; do
+    [[ -f "$wf" ]] || continue
+    base="$(basename "$wf")"
+    cp "$wf" "$TARGET/.github/workflows/$base"
+  done
+  shopt -u nullglob
+  echo "  Copiado .github/workflows/"
+fi
+
 echo ""
 echo "Harness aplicado correctamente."
 echo ""
