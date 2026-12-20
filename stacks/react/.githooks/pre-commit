@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [[ ! -f package.json ]]; then
+  echo "pre-commit: no hay package.json; omitiendo lint." >&2
+  exit 0
+fi
+
+if ! npm run lint; then
+  echo "pre-commit: npm run lint falló. Commit rechazado." >&2
+  exit 1
+fi

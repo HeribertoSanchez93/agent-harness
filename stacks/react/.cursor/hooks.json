@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "command": "./.cursor/hooks/block-use-effect.sh",
+        "matcher": "Write|Edit|StrReplace|MultiEdit"
+      }
+    ],
+    "postToolUse": [
+      {
+        "command": "./.cursor/hooks/post-edit-lint.sh",
+        "matcher": "Write|Edit|StrReplace|MultiEdit"
+      }
+    ]
+  }
+}
