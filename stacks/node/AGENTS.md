@@ -2,6 +2,32 @@
 
 Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a **backend Node**, **TypeScript** y **funciones serverless** (p. ej. Vercel Functions, rutas API).
 
+## Naturaleza de estas reglas (revisión del arnés, no hooks)
+
+Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`).
+
+Hasta que existan hooks `preToolUse` específicos para Node, el cumplimiento de estas reglas se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible.
+
+## Arquitectura y seguridad (revisión obligatoria)
+
+### Sin fallbacks de credenciales en producción (fail-closed)
+
+- **Prohibido** usar contraseñas, PINs, API keys o tokens **por defecto** o de “demo” cuando falte configuración (`process.env.ADMIN_TOKEN ?? 'dev123'`, `|| 'changeme'`, literales tipo `const ADMIN_PIN = 1234` en código de producto, etc.).
+- Toda ruta **autenticada** o **de administración** debe **fallar cerrado** (*fail-closed*) si la variable de entorno o el secreto requerido no está definido o es inválido: responde **503** o **401** coherente con el contrato de la API, **sin** degradar a modo abierto ni a credenciales embebidas.
+- **No** dejar pistas visibles en el frontend (texto de ayuda, placeholders, consola, comentarios en bundles) que revelen PINs demo, tokens de prueba o nombres de variables secretas.
+
+### Rate limiting en rutas sensibles y autenticadas
+
+- **Obligatorio** rate limiting no solo en endpoints públicos de escritura (`POST` login, registro, webhooks), sino también en rutas **autenticadas** y de **admin** en **lectura y modificación** (`GET`, `PATCH`, `DELETE`, etc.) para frenar fuerza bruta, enumeración y abuso de sesiones.
+- Ante exceso de solicitudes: responde **`429 Too Many Requests`** e incluye cabecera **`Retry-After`** (segundos o fecha HTTP) cuando el middleware o el edge lo permitan.
+- Ajusta ventanas y límites según el riesgo (panel admin más estricto que listados públicos cacheables).
+
+### Cero secretos y archivos `.env` en Git
+
+- **Ningún** secreto de producción en el repositorio: ni en código, ni en commits, ni en artefactos de build.
+- El **`.gitignore`** del proyecto debe ignorar `.env` y `.env.*`, permitiendo **solo** `.env.example` (o equivalente) con **placeholders vacíos** o valores ficticios claramente no secretos — nunca valores reales.
+- Los secretos viven **únicamente** en el proveedor de despliegue (p. ej. **Vercel Environment Variables**, vault del equipo, secretos de CI). No confíes en `.env` commiteado “solo para desarrollo” con claves reales.
+
 ## Validación de entradas
 
 - Toda ruta pública o autenticada debe validar **body**, **query** y parámetros de ruta con un esquema explícito (Zod, valibot, etc.) **antes** de lógica de negocio o acceso a datos.
@@ -10,7 +36,7 @@ Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a *
 
 ## Endpoints públicos
 
-- Aplica **rate limiting** (middleware, edge, o proveedor) en login, registro, recuperación de contraseña y webhooks expuestos.
+- Complementa la sección **Rate limiting** anterior: en rutas públicas, prioriza login, registro, recuperación de contraseña y webhooks expuestos.
 - En formularios orientados a bots, usa **honeypot** u otra señal barata además del rate limit cuando el producto lo requiera.
 - No confíes en cabeceras como `X-Forwarded-For` sin entender la cadena de proxies del despliegue.
 
