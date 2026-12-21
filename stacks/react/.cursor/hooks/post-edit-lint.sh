@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# postToolUse: ESLint puntual tras editar archivos en src/
+# postToolUse: ESLint puntual tras editar archivos en src/ y app/
 set -euo pipefail
 
 INPUT="$(cat)"
@@ -70,7 +70,7 @@ if [[ -z "${FILE_PATH:-}" ]]; then
 fi
 
 NORM="${FILE_PATH//\\//}"
-if [[ ! "$NORM" =~ (^|/)src/.*\.(ts|tsx|js|jsx)$ ]]; then
+if [[ ! "$NORM" =~ (^|/)(src|app)/.*\.(ts|tsx|js|jsx|mjs|cjs)$ ]]; then
   echo '{}'
   exit 0
 fi

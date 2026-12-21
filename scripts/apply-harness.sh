@@ -103,11 +103,18 @@ if [[ -d "$STACK_DIR/.github/workflows" ]]; then
   echo "  Copiado .github/workflows/"
 fi
 
+if [[ -d "$TARGET/.git" ]]; then
+  git -C "$TARGET" config core.hooksPath .githooks
+  echo "  Configurado git core.hooksPath=.githooks"
+fi
+
 echo ""
 echo "Harness aplicado correctamente."
 echo ""
-echo "Activa los hooks de Git en el proyecto destino:"
-echo "  cd \"$TARGET\""
-echo "  git config core.hooksPath .githooks"
-echo ""
+if [[ ! -d "$TARGET/.git" ]]; then
+  echo "El destino no es un repositorio Git; cuando lo sea, ejecuta:"
+  echo "  cd \"$TARGET\""
+  echo "  git config core.hooksPath .githooks"
+  echo ""
+fi
 echo "Revisa que el proyecto tenga los scripts del stack (p. ej. npm run lint / npm run build en React)."

@@ -16,13 +16,15 @@ agent-harness/
 │   │   ├── .cursor/
 │   │   │   ├── hooks.json
 │   │   │   └── hooks/
+│   │   │       ├── block-shell-bypass.sh
 │   │   │       ├── block-use-effect.sh
 │   │   │       └── post-edit-lint.sh
 │   │   ├── .github/
 │   │   │   └── workflows/
 │   │   │       └── ci.yml    # CI de plantilla (npm ci, lint, build)
 │   │   └── .githooks/
-│   │       └── pre-commit
+│   │       ├── pre-commit
+│   │       └── pre-push
 │   ├── python/               # Espacio para Ruff, mypy y hooks futuros
 │   │   └── README.md
 │   └── java/                 # Espacio para Checkstyle, SpotBugs y hooks futuros
@@ -34,16 +36,19 @@ agent-harness/
     └── apply-harness.sh      # Aplicar un stack a un proyecto destino
 ```
 
-## Hooks nativos de Cursor (`preToolUse` / `postToolUse`)
+## Hooks nativos de Cursor
 
-Los stacks que incluyen `.cursor/hooks.json` registran hooks **deterministas** que Cursor ejecuta alrededor de cada herramienta de edición del agente:
+Los stacks que incluyen `.cursor/hooks.json` registran hooks **deterministas** alrededor de las herramientas del agente:
 
 | Hook | Cuándo | Qué hace |
 |------|--------|----------|
-| **preToolUse** | Antes de `Write`, `Edit`, `StrReplace`, etc. | Inspecciona la ruta y el contenido que se va a escribir. Si viola una regla dura (por ejemplo `useEffect` en `src/` en React), responde `{"permission":"deny"}` y el agente **no puede** aplicar el cambio. |
-| **postToolUse** | Después de la misma clase de herramientas | Verifica el archivo ya modificado (por ejemplo ESLint sobre el fichero editado) y devuelve contexto adicional si hay errores, para forzar corrección inmediata. |
+| **beforeShellExecution** | Antes de ejecutar un comando de terminal | Bloquea bypass: `git --no-verify`, cambiar `core.hooksPath`, escribir en `.cursor/`, `.githooks/`, `eslint.config*` o `.github/workflows/`, y ediciones directas en `src/` o `app/` por redirecciones, `sed -i`, `tee`, `python -c`, etc. |
+| **preToolUse** | Antes de `Write`, `Edit`, `StrReplace`, etc. | Impide auto-edición de zonas del harness; bloquea `useEffect` / `useLayoutEffect` en `src/` y `app/` (incl. `.mjs` / `.cjs`). |
+| **postToolUse** | Después de la misma clase de herramientas | ESLint puntual (o fallback con grep) sobre ficheros en `src/` y `app/`. |
 
-Esto complementa (no sustituye) **ESLint**, **pre-commit** y el **build** del stack: la puerta de entrega exige **0 errores** en todos ellos.
+Todo hook aplica política **fail-closed**: JSON vacío o malformado, o ausencia de `node` y `python3`, devuelve `{"permission":"deny"}` (nunca `allow` por defecto en rutas sensibles).
+
+Esto complementa (no sustituye) **ESLint**, **pre-commit**, **pre-push** y el **build** del stack: la puerta de entrega exige **0 errores** en todos ellos.
 
 ## Cómo aplicar el harness en un proyecto
 
@@ -64,23 +69,26 @@ El script:
 1. Valida que exista `stacks/<stack>`.
 2. Genera `<ruta-proyecto>/AGENTS.md` fusionando `base/AGENTS.md` y `stacks/<stack>/AGENTS.md`.
 3. Copia la configuración del stack (`eslint.config.js`, `.cursor/hooks.json`, scripts en `.cursor/hooks/`, `.githooks/`, y plantillas en `.github/workflows/` cuando el stack las incluya).
-4. Indica cómo activar los hooks de Git:
-
-```bash
-cd <ruta-proyecto>
-git config core.hooksPath .githooks
-```
+4. Si `<ruta-proyecto>` es un repositorio Git (existe `.git`), ejecuta automáticamente `git config core.hooksPath .githooks`.
 
 Asegúrate de que el proyecto destino tenga las dependencias del stack (por ejemplo `eslint` y scripts `lint`/`build` en React).
+
+## Git hooks (`.githooks/`)
+
+| Hook | Acción |
+|------|--------|
+| **pre-commit** | `npm run lint` |
+| **pre-push** | `npm run lint && npm run build` |
 
 ## CI/CD (GitHub Actions)
 
 Este repositorio incluye `.github/workflows/ci.yml`, que en cada `push` y `pull_request`:
 
-- Ejecuta `bash -n` sobre todos los scripts `.sh` y `.githooks/pre-commit`.
-- Prueba de forma automatizada `stacks/react/.cursor/hooks/block-use-effect.sh` (`deny` con `useEffect`, `allow` con `useState`, `deny` con JSON inválido / fail-closed).
+- Ejecuta `bash -n` sobre todos los scripts `.sh` y archivos en `.githooks/`.
+- Prueba `block-use-effect.sh` (`app/` y `src/`, zonas protegidas, fail-closed).
+- Prueba `block-shell-bypass.sh` (`--no-verify`, `core.hooksPath`, escrituras por shell, comandos legítimos).
 - Prueba `post-edit-lint.sh` sin `node_modules` (debe devolver `additional_context`, no `{}` silencioso).
-- Ejecuta `scripts/apply-harness.sh react` en un directorio temporal y verifica que se copien hooks, ESLint y `.github/workflows/ci.yml`.
+- Ejecuta `scripts/apply-harness.sh react` en un repositorio Git temporal y verifica `core.hooksPath=.githooks` y `pre-push` ejecutable.
 
 Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/react/.github/workflows/ci.yml` (`npm ci`, `npm run lint`, `npm run build` en `push`/`pull_request` hacia `main`).
 
@@ -88,9 +96,9 @@ Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/reac
 
 | Stack | Estado |
 |-------|--------|
-| **react** | Reglas contra `useEffect`/`useLayoutEffect`, hooks Cursor, ESLint, pre-commit |
+| **react** | Sin `useEffect` en `src/`/`app/`, hooks Cursor (shell + tools), ESLint, pre-commit/pre-push |
 | **python** | Reservado (Ruff, mypy) |
-| **java** | Reservado (Checkstyle, SpotBugs) |
+| **java** | Reservado (Checkstyle, SpotBugs); documentada regla futura `findAll()` sin args |
 
 ## Contribuir
 
