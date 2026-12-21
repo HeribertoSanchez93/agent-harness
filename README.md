@@ -25,6 +25,14 @@ agent-harness/
 │   │   └── .githooks/
 │   │       ├── pre-commit
 │   │       └── pre-push
+│   ├── node/                 # Node.js / TS backend, Vercel Functions; hooks futuros
+│   │   ├── AGENTS.md
+│   │   ├── README.md
+│   │   └── .cursor/hooks/    # Reservado (.gitkeep)
+│   ├── postgres/             # PostgreSQL (pg, Neon, Supabase); hooks futuros
+│   │   ├── AGENTS.md
+│   │   ├── README.md
+│   │   └── .cursor/hooks/    # Reservado (.gitkeep)
 │   ├── python/               # Espacio para Ruff, mypy y hooks futuros
 │   │   └── README.md
 │   └── java/                 # Espacio para Checkstyle, SpotBugs y hooks futuros
@@ -55,7 +63,7 @@ Esto complementa (no sustituye) **ESLint**, **pre-commit**, **pre-push** y el **
 Desde la raíz de este repositorio:
 
 ```bash
-./scripts/apply-harness.sh <stack> <ruta-proyecto>
+./scripts/apply-harness.sh <stack> [<stack> ...] <ruta-proyecto>
 ```
 
 Ejemplo para un frontend React en `../mi-app`:
@@ -64,11 +72,17 @@ Ejemplo para un frontend React en `../mi-app`:
 ./scripts/apply-harness.sh react ../mi-app
 ```
 
+Ejemplo fullstack (reglas React + Node + Postgres en un solo `AGENTS.md`):
+
+```bash
+./scripts/apply-harness.sh react node postgres ../mi-fullstack
+```
+
 El script:
 
-1. Valida que exista `stacks/<stack>`.
-2. Genera `<ruta-proyecto>/AGENTS.md` fusionando `base/AGENTS.md` y `stacks/<stack>/AGENTS.md`.
-3. Copia la configuración del stack (`eslint.config.js`, `.cursor/hooks.json`, scripts en `.cursor/hooks/`, `.githooks/`, y plantillas en `.github/workflows/` cuando el stack las incluya).
+1. Valida que exista cada `stacks/<stack>`.
+2. Genera `<ruta-proyecto>/AGENTS.md` fusionando `base/AGENTS.md` y cada `stacks/<stack>/AGENTS.md` **en el orden indicado**.
+3. Copia la configuración de cada stack (`eslint.config.js`, `.cursor/hooks.json`, scripts en `.cursor/hooks/`, `.githooks/`, y plantillas en `.github/workflows/` cuando el stack las incluya).
 4. Si `<ruta-proyecto>` es un repositorio Git (existe `.git`), ejecuta automáticamente `git config core.hooksPath .githooks`.
 
 Asegúrate de que el proyecto destino tenga las dependencias del stack (por ejemplo `eslint` y scripts `lint`/`build` en React).
@@ -97,6 +111,8 @@ Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/reac
 | Stack | Estado |
 |-------|--------|
 | **react** | Sin `useEffect` en `src/`/`app/`, hooks Cursor (shell + tools), ESLint, pre-commit/pre-push |
+| **node** | Backend Node/TS y serverless: `AGENTS.md` (validación, secretos, timeouts); hooks reservados |
+| **postgres** | SQL parametrizado, límites y migraciones: `AGENTS.md`; hooks reservados |
 | **python** | Reservado (Ruff, mypy) |
 | **java** | Reservado (Checkstyle, SpotBugs); documentada regla futura `findAll()` sin args |
 
