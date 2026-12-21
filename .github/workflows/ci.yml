@@ -140,3 +140,18 @@ jobs:
           test -x "$TMP/.githooks/pre-push"
           grep -q 'npm run lint' "$TMP/.githooks/pre-push"
           grep -q 'npm run build' "$TMP/.githooks/pre-push"
+
+      - name: Test apply-harness.sh react node postgres (merged AGENTS.md)
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          "$GITHUB_WORKSPACE/scripts/apply-harness.sh" react node postgres "$TMP"
+          test -f "$TMP/AGENTS.md"
+          grep -q 'Reglas del stack React' "$TMP/AGENTS.md"
+          grep -q 'Reglas del stack Node.js' "$TMP/AGENTS.md"
+          grep -q 'Reglas del stack PostgreSQL' "$TMP/AGENTS.md"
+          test -f "$TMP/eslint.config.js"
+          test -f "$TMP/.cursor/hooks.json"
+          test -x "$TMP/.cursor/hooks/block-use-effect.sh"
+          # Stacks node/postgres solo reservan hooks; no deben sobrescribir hooks.json de React
+          grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
