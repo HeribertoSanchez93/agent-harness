@@ -2,6 +2,37 @@
 
 **agent-harness** es la fuente única de **reglas duras** y **hooks deterministas** que puedes aplicar por tecnología (stack) a cualquier proyecto nuevo o existente. Su objetivo es que los agentes de IA (Cloud Agents, Cursor, etc.) no entreguen código que viole convenciones críticas del equipo: el bloqueo es mecánico, no solo documental.
 
+## Gitflow — Software Factory V1
+
+Flujo oficial de ramas y despliegues (Vercel) para proyectos de la fábrica. Las mismas reglas están en `base/AGENTS.md` para agentes; al aplicar el harness con `apply-harness.sh`, se fusionan en el `AGENTS.md` del proyecto destino.
+
+### Ramas principales
+
+| Rama | Rol | Vercel |
+|------|-----|--------|
+| **`main`** | Producción | Despliegue automático a producción |
+| **`develop`** | Integración / preview | Preview Deployment automático para pruebas manuales |
+
+### Trabajo diario
+
+1. **`main`:** no abras PRs de features contra esta rama (solo hotfixes críticos con aprobación explícita).
+2. **`develop`:** punto de integración; todo el equipo y los agentes parten de aquí.
+3. **Ramas de trabajo:** crea `feature/*`, `fix/*` o `cursor/*` **desde `develop`** y abre el PR con **base `develop`**.
+
+### Promoción hasta producción
+
+```text
+feature/* | fix/* | cursor/*
+        │
+        ▼  PR (lint, build, typecheck, tests, Reviewer)
+    develop  ──►  Preview Deployment (Vercel)
+        │
+        ▼  pruebas manuales (gate de validación)
+        │
+        ▼  PR develop → main
+      main  ──►  producción (Vercel)
+```
+
 ## Árbol de carpetas
 
 ```

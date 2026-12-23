@@ -31,6 +31,32 @@ Elige el modelo y el esfuerzo de razonamiento según el riesgo y la complejidad 
 
 Si falla cualquiera de estos puntos, corrige antes de informar al usuario que el trabajo está listo.
 
+## Gitflow oficial — Software Factory V1
+
+Reglas de ramas y promoción para proyectos de la fábrica. Aplícalas en todo repositorio que use este harness salvo que el equipo documente una excepción explícita.
+
+### Ramas principales
+
+| Rama | Rol | Despliegue en Vercel |
+|------|-----|----------------------|
+| **`main`** | Producción | Automático a **producción** |
+| **`develop`** | Integración y pruebas previas | Automático como **Preview Deployment** |
+
+### Ramas de trabajo
+
+- Crea ramas de feature a partir de **`develop`**, con prefijos como `feature/*`, `fix/*` o `cursor/*`.
+- Abre los Pull Requests con **base `develop`**, no contra `main`.
+- **No abras PRs de features directamente contra `main`**, salvo **hotfixes críticos** aprobados explícitamente por el responsable del proyecto.
+
+### Flujo de promoción
+
+1. **Rama de trabajo → `develop`:** abre un PR hacia `develop`. Debe pasar lint, build, typecheck, tests y la auditoría del Reviewer antes del merge.
+2. **Merge a `develop`:** Vercel genera un **Preview Deployment** automático de `develop`.
+3. **Gate de validación:** el usuario (o QA designado) prueba manualmente en el Preview de `develop` antes de tocar producción.
+4. **`develop` → `main`:** abre un PR de promoción de `develop` a `main`. Tras el merge, Vercel despliega a **producción**.
+
+Los agentes **no** deben mergear a `main` ni saltarse el Preview de `develop` salvo instrucción explícita del usuario para un hotfix crítico.
+
 ## Comportamiento general del agente
 
 - Minimiza el alcance del diff; no mezcles refactors no pedidos.
