@@ -1,173 +1,230 @@
 # agent-harness
 
-**agent-harness** es la fuente única de **reglas duras** y **hooks deterministas** que puedes aplicar por tecnología (stack) a cualquier proyecto nuevo o existente. Su objetivo es que los agentes de IA (Cloud Agents, Cursor, etc.) no entreguen código que viole convenciones críticas del equipo: el bloqueo es mecánico, no solo documental.
+**agent-harness** es la fuente única de **reglas** y **hooks deterministas** que se aplican por tecnología (*stack*) a proyectos nuevos o existentes. El objetivo es que agentes de IA (Cloud Agents, Cursor, etc.) y humanos compartan las mismas cercas: lo que no debe entrar al repositorio se bloquea de forma **mecánica** cuando es sintácticamente detectable; lo que exige criterio de diseño se audita como **reglas de Reviewer** en `AGENTS.md`.
 
-## Gitflow — Software Factory V1
+Documentación por stack: [react](stacks/react/README.md) · [node](stacks/node/README.md) · [postgres](stacks/postgres/README.md) · [java](stacks/java/README.md). Reglas universales: [base/AGENTS.md](base/AGENTS.md).
 
-Flujo oficial de ramas y despliegues (Vercel) para proyectos de la fábrica. Las mismas reglas están en `base/AGENTS.md` para agentes; al aplicar el harness con `apply-harness.sh`, se fusionan en el `AGENTS.md` del proyecto destino.
+---
 
-### Ramas principales
+## Filosofía — Software Factory V1
 
-| Rama | Rol | Vercel |
-|------|-----|--------|
-| **`main`** | Producción | Despliegue automático a producción |
-| **`develop`** | Integración / preview | Preview Deployment automático para pruebas manuales |
+### Dos capas de enforcement
 
-### Trabajo diario
+| Capa | Mecanismo | Qué cubre | Ejemplo en este repo |
+|------|-----------|-----------|----------------------|
+| **Hooks deterministas (fail-closed)** | `.cursor/hooks.json` + scripts en `.cursor/hooks/`, ESLint, `.githooks/`, CI | Patrones **sintácticos y mecánicos** antes de persistir cambios o ejecutar shell | Prohibir `useEffect` en `src/`/`app/`; bloquear `npm`/`npx`/`package-lock.json`; impedir `git --no-verify` |
+| **Reglas de Reviewer** | Secciones en `AGENTS.md` (base + stacks) | **Semántica y contexto**: auth fail-closed, rate limits en admin, secretos solo en el proveedor, diseño de paginación SQL | `stacks/node/AGENTS.md` (seguridad y cadena de suministro que no es un solo grep) |
 
-1. **`main`:** no abras PRs de features contra esta rama (solo hotfixes críticos con aprobación explícita).
-2. **`develop`:** punto de integración; todo el equipo y los agentes parten de aquí.
-3. **Ramas de trabajo:** crea `feature/*`, `fix/*` o `cursor/*` **desde `develop`** y abre el PR con **base `develop`**.
+Los hooks **no sustituyen** al Reviewer en seguridad de negocio: un handler puede ser sintácticamente válido y aun así violar fail-closed o filtrar secretos. Ambas capas cuentan para la puerta de entrega descrita en [base/AGENTS.md](base/AGENTS.md).
 
-### Promoción hasta producción
+### Flujo de trabajo (gates y Gitflow)
 
 ```text
-feature/* | fix/* | cursor/*
+Gate 1 — Alcance
+    Acuerdo explícito de qué se cambia (código, hooks, solo documentación, etc.)
         │
-        ▼  PR (lint, build, typecheck, tests, Reviewer)
-    develop  ──►  Preview Deployment (Vercel)
+        ▼
+Ejecución
+    Rama de trabajo desde develop · harness aplicado · implementación
         │
-        ▼  pruebas manuales (gate de validación)
+        ▼
+Puerta de entrega (local + hooks Cursor)
+    preToolUse/postToolUse sin denegaciones · lint/build/typecheck en 0 errores · pre-commit si hay .githooks
         │
-        ▼  PR develop → main
-      main  ──►  producción (Vercel)
+        ▼
+PR → develop
+    CI + revisión humana/agente (Gate 2 — Reviewer: AGENTS.md, seguridad, diseño)
+        │
+        ▼
+develop  ──►  Preview Deployment (Vercel)  ──►  pruebas manuales
+        │
+        ▼
+PR develop → main  ──►  producción (Vercel)
 ```
 
-## Árbol de carpetas
+**Ramas** (`main` = producción, `develop` = integración con preview): trabajo en `feature/*`, `fix/*` o `cursor/*` desde **`develop`**; PRs de features con base **`develop`**, no `main` (salvo hotfixes críticos acordados). Detalle completo en [base/AGENTS.md](base/AGENTS.md#gitflow-oficial--software-factory-v1).
 
-```
+---
+
+## Árbol del repositorio
+
+```text
 agent-harness/
-├── README.md                 # Este documento
+├── README.md
 ├── base/
-│   └── AGENTS.md             # Reglas universales (cualquier stack)
+│   └── AGENTS.md
 ├── stacks/
-│   ├── react/
-│   │   ├── AGENTS.md
-│   │   ├── README.md
-│   │   ├── eslint.config.js
-│   │   ├── pnpm-workspace.yaml  # Plantilla pnpm v10+ (minimumReleaseAge, onlyBuiltDependencies)
-│   │   ├── .npmrc
-│   │   ├── .cursor/
-│   │   │   ├── hooks.json
-│   │   │   └── hooks/
-│   │   │       ├── block-shell-bypass.sh
-│   │   │       ├── block-use-effect.sh
-│   │   │       ├── block-npm.sh
-│   │   │       └── post-edit-lint.sh
-│   │   ├── .github/
-│   │   │   └── workflows/
-│   │   │       └── ci.yml    # CI de plantilla (pnpm install, lint, build)
-│   │   └── .githooks/
-│   │       ├── pre-commit
-│   │       └── pre-push
-│   ├── node/                 # Node.js / TS backend, Vercel Functions
-│   │   ├── AGENTS.md
-│   │   ├── README.md
-│   │   ├── pnpm-workspace.yaml
-│   │   ├── .npmrc
-│   │   └── .cursor/
-│   │       ├── hooks.json
-│   │       └── hooks/
-│   │           └── block-npm.sh
-│   ├── postgres/             # PostgreSQL (pg, Neon, Supabase); hooks futuros
-│   │   ├── AGENTS.md
-│   │   ├── README.md
-│   │   └── .cursor/hooks/    # Reservado (.gitkeep)
-│   ├── python/               # Espacio para Ruff, mypy y hooks futuros
-│   │   └── README.md
-│   └── java/                 # Espacio para Checkstyle, SpotBugs y hooks futuros
-│       └── README.md
-├── .github/
-│   └── workflows/
-│       └── ci.yml            # CI del repo harness (bash -n + pruebas de hooks)
+│   ├── react/          # hooks deterministas: useEffect, shell bypass, anti-npm, ESLint, pnpm
+│   ├── node/           # hook anti-npm + AGENTS.md (Reviewer seguridad)
+│   ├── postgres/       # AGENTS.md; hooks reservados (.cursor/hooks/.gitkeep)
+│   ├── python/         # roadmap (README)
+│   └── java/           # roadmap (README; regla findAll documentada)
+├── .github/workflows/ci.yml
 └── scripts/
-    └── apply-harness.sh      # Aplicar un stack a un proyecto destino
+    └── apply-harness.sh
 ```
 
-## Hooks nativos de Cursor
+Hooks y plantillas concretas por stack:
 
-Los stacks que incluyen `.cursor/hooks.json` registran hooks **deterministas** alrededor de las herramientas del agente:
+| Stack | `.cursor/hooks.json` | Scripts en `.cursor/hooks/` | Otros artefactos |
+|-------|----------------------|----------------------------|------------------|
+| **react** | Sí | `block-shell-bypass.sh`, `block-use-effect.sh`, `block-npm.sh`, `post-edit-lint.sh` | `eslint.config.js`, `.githooks/`, `.github/workflows/ci.yml`, `pnpm-workspace.yaml`, `.npmrc` |
+| **node** | Sí | `block-npm.sh` | `pnpm-workspace.yaml`, `.npmrc` |
+| **postgres** | No (reservado) | `.gitkeep` | `AGENTS.md` |
+| **python** | No | — | `README.md` |
+| **java** | No | — | `README.md` |
 
-| Hook | Cuándo | Qué hace |
-|------|--------|----------|
-| **beforeShellExecution** | Antes de ejecutar un comando de terminal | Bloquea bypass: `git --no-verify`, cambiar `core.hooksPath`, escribir en `.cursor/`, `.githooks/`, `eslint.config*` o `.github/workflows/`, y ediciones directas en `src/` o `app/` por redirecciones, `sed -i`, `tee`, `python -c`, etc. En stacks **node** y **react**, `block-npm.sh` deniega `npm`, `npx` y escrituras a `package-lock.json`. |
-| **preToolUse** | Antes de `Write`, `Edit`, `StrReplace`, etc. | Impide auto-edición de zonas del harness; bloquea `useEffect` / `useLayoutEffect` en `src/` y `app/` (incl. `.mjs` / `.cjs`); bloquea crear o editar `package-lock.json`. |
-| **postToolUse** | Después de la misma clase de herramientas | ESLint puntual (o fallback con grep) sobre ficheros en `src/` y `app/`. |
+---
 
-Todo hook aplica política **fail-closed**: JSON vacío o malformado, o ausencia de `node` y `python3`, devuelve `{"permission":"deny"}` (nunca `allow` por defecto en rutas sensibles).
+## Decisiones de ingeniería por tecnología
 
-Esto complementa (no sustituye) **ESLint**, **pre-commit**, **pre-push** y el **build** del stack: la puerta de entrega exige **0 errores** en todos ellos.
+### React (`stacks/react/`)
 
-## Cómo aplicar el harness en un proyecto
+**Problema:** `useEffect` y `useLayoutEffect` en UI de producto suelen esconder estado derivado mal modelado, efectos en cascada, condiciones de carrera con datos async y código difícil de razonar en revisión.
 
-Desde la raíz de este repositorio:
+**Política:** prohibidos en `src/` y `app/` (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`). Patrones preferidos: valores derivados en render, handlers (`onClick`, `onSubmit`), datos vía librerías declarativas o APIs del framework (loaders, Server Components), CSS en lugar de sincronizar DOM con efectos.
+
+**Capas deterministas (defensa en profundidad):**
+
+1. **`preToolUse` — `block-use-effect.sh`:** deniega Write/Edit/StrReplace que introduzcan efectos en rutas de producto; protege también zonas del harness (`.cursor/`, `eslint.config.js`, workflows).
+2. **`beforeShellExecution` — `block-shell-bypass.sh`:** impide editar `src/`/`app/` por `sed`, redirecciones, `tee`, etc., y bloquea `git --no-verify` / cambiar `core.hooksPath`.
+3. **`preToolUse` + `beforeShellExecution` — `block-npm.sh`:** ver cadena de suministro más abajo.
+4. **`postToolUse` — `post-edit-lint.sh`:** ESLint puntual (o contexto útil sin `node_modules`).
+5. **`eslint.config.js`:** `no-restricted-imports` y `no-restricted-syntax` alineados con el hook.
+6. **`.githooks/pre-commit` / `pre-push`:** `pnpm run lint` y `pnpm run build`.
+
+Detalle: [stacks/react/AGENTS.md](stacks/react/AGENTS.md), [stacks/react/README.md](stacks/react/README.md).
+
+### Node y React — cadena de suministro (`stacks/node/`, `stacks/react/`)
+
+**Riesgo:** `npm`/`npx` facilitan ejecución de scripts de lifecycle en dependencias transitivas (incidentes de supply-chain), lockfiles heterogéneos (`package-lock.json` vs `pnpm-lock.yaml`) y installs sin política de “edad” de paquetes.
+
+**Política determinista:** `block-npm.sh` (fail-closed) en `beforeShellExecution` y `preToolUse`:
+
+- Deniega invocaciones reales de `npm` y `npx` (incl. rutas absolutas, pipelines `&&` / `|`, subshells).
+- Deniega crear o editar `package-lock.json`.
+- JSON vacío/malformado o ausencia de `node`/`python3` → **deny** (nunca allow por defecto en esta política).
+- Permite `pnpm`, `pnpm dlx`, `pnpm run`.
+
+**Estandarización pnpm v10+** (plantillas copiadas si el destino no las tiene):
+
+- [`stacks/react/pnpm-workspace.yaml`](stacks/react/pnpm-workspace.yaml) / [`stacks/node/pnpm-workspace.yaml`](stacks/node/pnpm-workspace.yaml): `minimumReleaseAge: 1440` (24 h antes de instalar una versión nueva), `onlyBuiltDependencies: []` (lifecycle de dependencias bloqueado hasta auditoría explícita), `strictDepBuilds`, `ignoreScripts: true` en install.
+- [`.npmrc`](stacks/react/.npmrc) del stack: refuerzo de política de scripts y engines.
+
+**Regla Reviewer** (no hook): verificar `pnpm-lock.yaml`, `"packageManager": "pnpm@…"` en `package.json`, lista `onlyBuiltDependencies` revisada y `minimumReleaseAge` en proyectos nuevos o migrados.
+
+### Node — seguridad en capa Reviewer (`stacks/node/`)
+
+Estas políticas viven en [stacks/node/AGENTS.md](stacks/node/AGENTS.md) y se validan en **implementación + Gate 2 (PR)**, no con un grep universal (evita falsos positivos y captura diseño del handler):
+
+| Tema | Qué exige el Reviewer |
+|------|------------------------|
+| **Auth fail-closed** | Sin contraseñas, PINs ni tokens por defecto en producción (`?? 'dev'`, `|| 'changeme'`). Rutas admin/autenticadas deben responder **503/401** si falta secreto válido, sin “modo abierto”. |
+| **Rate limiting** | No solo en `POST` públicos: también en rutas **autenticadas/admin** (`GET`, `PATCH`, …). Exceso → **429** + **`Retry-After`** cuando aplique. |
+| **Secretos y `.env`** | Cero secretos reales en Git; `.gitignore` de `.env` / `.env.*`; solo `.env.example` con placeholders vacíos; secretos en Vercel u otro vault. |
+| **Comparación de tokens** | `crypto.timingSafeEqual` (u equivalente) en secretos; timeouts en `fetch` saliente; validación de esquema antes de negocio. |
+
+El hook `block-npm.sh` cubre **solo** la parte mecánica npm/npx/lockfile. Más contexto: [stacks/node/README.md](stacks/node/README.md).
+
+### Java — paginación en base de datos (`stacks/java/`)
+
+**Estado actual:** solo documentación y roadmap; no hay hooks ni `AGENTS.md` en el stack. La regla acordada está en [stacks/java/README.md](stacks/java/README.md).
+
+**Idea de diseño:** prohibir `findAll()` sin argumentos (carga tabla completa en heap); exigir paginación en el SGBD (`Pageable`, `LIMIT`/`OFFSET`) y, para escalar, **keyset pagination** con **índices** acordes al orden/filtro de la consulta.
+
+### Fusión multi-stack — `scripts/apply-harness.sh`
+
+Un solo comando aplica varios stacks y deja un proyecto coherente:
 
 ```bash
-./scripts/apply-harness.sh <stack> [<stack> ...] <ruta-proyecto>
+./scripts/apply-harness.sh react node postgres /ruta/al/proyecto
 ```
 
-Ejemplo para un frontend React en `../mi-app`:
+**`AGENTS.md`:** concatena `base/AGENTS.md` + cada `stacks/<stack>/AGENTS.md` en el **orden de los argumentos**, separados por `---`.
+
+**Artefactos:** por cada stack, copia hooks (scripts), `eslint.config.js`, `.githooks/`, workflows CI y plantillas `pnpm-workspace.yaml` / `.npmrc` **solo si el destino aún no las tiene** (`copy_if_missing`).
+
+**Fusión de `.cursor/hooks.json` (determinista, sin pérdida ni duplicados):**
+
+1. Si el destino ya tenía `hooks.json`, esa copia es la **primera fuente**.
+2. Se añaden los `hooks.json` de cada stack en orden.
+3. `merge_hooks_json` (Node o Python) une eventos (`beforeShellExecution`, `preToolUse`, `postToolUse`, …); dentro de cada evento deduplica entradas por clave `command::matcher`.
+4. Versión del JSON fusionado = máximo `version` entre fuentes.
+
+Así `react node` conserva `block-use-effect.sh` y `block-shell-bypass.sh` **y** registra `block-npm.sh` una sola vez. Si el destino no es Git, el script indica cómo fijar `core.hooksPath` después.
+
+### Tabla de estado honesta
+
+| Stack | Hooks deterministas activos hoy | Documentación / Reviewer |
+|-------|--------------------------------|---------------------------|
+| **react** | `useEffect`, bypass shell, anti-npm, ESLint post-edición, git hooks, CI plantilla | `AGENTS.md`, README |
+| **node** | anti-npm (`block-npm.sh`) | `AGENTS.md` (seguridad, validación, TS), README |
+| **postgres** | Reservado (`.cursor/hooks/.gitkeep`) | `AGENTS.md` (SQL parametrizado, `LIMIT`, migraciones, serverless) |
+| **python** | Roadmap | `README.md` |
+| **java** | Roadmap | `README.md` (`findAll`, paginación keyset) |
+
+---
+
+## Hooks de Cursor (referencia)
+
+| Evento | Scripts típicos (stack react; node añade anti-npm) |
+|--------|-----------------------------------------------------|
+| **beforeShellExecution** | `block-shell-bypass.sh`, `block-npm.sh` |
+| **preToolUse** | `block-use-effect.sh`, `block-npm.sh` (matcher Write\|Edit\|StrReplace\|MultiEdit) |
+| **postToolUse** | `post-edit-lint.sh` (mismo matcher) |
+
+Política **fail-closed** en rutas sensibles: entrada JSON inválida o entorno sin `node`/`python3` donde el script lo exige → `permission: deny`.
+
+Puerta de entrega del proyecto destino: hooks sin denegaciones pendientes + lint/build (+ typecheck/tests según stack) en **0 errores**; ver [base/AGENTS.md](base/AGENTS.md#puerta-obligatoria-de-entrega).
+
+---
+
+## Guía rápida — adoptar el harness
+
+Desde la raíz de **este** repositorio:
 
 ```bash
+# Solo frontend React
 ./scripts/apply-harness.sh react ../mi-app
-```
 
-Ejemplo fullstack (reglas React + Node + Postgres en un solo `AGENTS.md`):
-
-```bash
+# Fullstack (reglas + fusión de hooks)
 ./scripts/apply-harness.sh react node postgres ../mi-fullstack
 ```
 
-El script:
+Tras aplicar: instalar dependencias con **pnpm**, definir scripts `lint`/`build`/`typecheck` si faltan, y revisar el `AGENTS.md` generado. Si el destino es Git, el script configura `git config core.hooksPath .githooks`.
 
-1. Valida que exista cada `stacks/<stack>`.
-2. Genera `<ruta-proyecto>/AGENTS.md` fusionando `base/AGENTS.md` y cada `stacks/<stack>/AGENTS.md` **en el orden indicado**.
-3. Copia la configuración de cada stack (`eslint.config.js`, scripts en `.cursor/hooks/`, `.githooks/`, plantillas en `.github/workflows/`, y `pnpm-workspace.yaml` / `.npmrc` si el destino aún no los tiene).
-4. **Fusiona** `.cursor/hooks.json` de todos los stacks (y del destino si ya existía) de forma determinista y **sin duplicados**, para que `react node postgres` conserve `block-use-effect.sh` y añada `block-npm.sh`.
-5. Si `<ruta-proyecto>` es un repositorio Git (existe `.git`), ejecuta automáticamente `git config core.hooksPath .githooks`.
+---
 
-Asegúrate de que el proyecto destino tenga las dependencias del stack (por ejemplo `eslint` y scripts `lint`/`build` en React).
+## Caso de estudio: Bruma & Pétalo
 
-## Git hooks (`.githooks/`)
+Proyecto real construido con este harness: repositorio privado [`HeribertoSanchez93/bruma-petalo-landing`](https://github.com/HeribertoSanchez93/bruma-petalo-landing) (preview público en Vercel). Marca ficticia de mascarillas — piloto **Software Factory V1**.
 
-| Hook | Acción |
-|------|--------|
-| **pre-commit** | `pnpm run lint` |
-| **pre-push** | `pnpm run lint && pnpm run build` |
+| Capa | Implementación |
+|------|----------------|
+| **Frontend** | React 19 + TypeScript + Vite; landing, formulario de leads, chat calificador determinista, panel `/admin` sin `useEffect` (navegación con estado + `history.pushState`). Cercas importadas vía `apply-harness.sh` (`AGENTS.md`, ESLint, `.cursor/hooks/`, `.githooks/`, CI). |
+| **API** | Vercel Functions (Node): `POST/GET/PATCH` de leads, `POST /api/chat`; librerías en `api/_lib/` (`storage`, `auth`, `rateLimit`, `validation`, `webhook`, `http`). |
+| **Datos** | Postgres vía `pg` y SQL parametrizado cuando hay `DATABASE_URL`; modo demo en `/tmp` si no (efímero en serverless — reglas postgres del harness aplican al diseño). |
+| **Hardening `/admin`** | JWT **HS256** verificado con `jose` (`algorithms: ['HS256']` fijado); claims acotados (`iss`, `aud`, `role`, `sub`, `jti`, `iat`, `exp`); **fail-closed** si `ADMIN_TOKEN` no está definido (503 en admin). Rate limit por IP en rutas sensibles (429 + `Retry-After`). El Bearer **no** es el secreto en claro: el secreto solo firma/verifica. |
+| **CLI local** | Tokens de admin emitidos por el CLI [`generadorTokensLandingPage`](https://github.com/HeribertoSanchez93/generadorTokensLandingPage) (mismo `ADMIN_TOKEN` en entorno local o Vercel, nunca commiteado). |
 
-## CI/CD (GitHub Actions)
+Ilustra la separación de capas de este repo: **hooks** frenan `useEffect` y bypass en el frontend; **Reviewer node** exige fail-closed, 429 en admin y secretos fuera de Git — reflejado en la API de leads y en el contrato JWT del panel.
 
-Este repositorio incluye `.github/workflows/ci.yml`, que en cada `push` y `pull_request`:
+---
 
-- Ejecuta `bash -n` sobre todos los scripts `.sh` y archivos en `.githooks/`.
-- Prueba `block-use-effect.sh` (`app/` y `src/`, zonas protegidas, fail-closed).
-- Prueba `block-shell-bypass.sh` (`--no-verify`, `core.hooksPath`, escrituras por shell, comandos legítimos).
-- Prueba `block-npm.sh` (bloqueo de `npm`/`npx`/`package-lock.json`, fail-closed, y comandos `pnpm` permitidos).
-- Prueba `post-edit-lint.sh` sin `node_modules` (debe devolver `additional_context`, no `{}` silencioso).
-- Ejecuta `scripts/apply-harness.sh react` en un repositorio Git temporal y verifica `core.hooksPath=.githooks` y `pre-push` ejecutable.
-- Aplica solo `node`, solo `react`, y `react node postgres`, comprobando que sobreviven los hooks de React y el hook anti-npm.
+## CI/CD de agent-harness
 
-Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/react/.github/workflows/ci.yml` (`pnpm install --frozen-lockfile`, `pnpm run lint`, `pnpm run build` en `push`/`pull_request` hacia `main`).
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) en cada push/PR:
 
-## Cadena de suministro (Node y React)
+- `bash -n` en todos los `.sh` y `.githooks/`.
+- Pruebas de `block-use-effect.sh`, `block-shell-bypass.sh`, `block-npm.sh`, `post-edit-lint.sh`.
+- `apply-harness.sh` sobre repos temporales (`react` solo; `node` solo; `react node postgres`) comprobando fusión de `hooks.json` y `core.hooksPath`.
 
-En proyectos **Node** y **React** está prohibido usar `npm`, `npx` y `package-lock.json`. El gestor obligatorio es **pnpm v10+**.
+Los proyectos que reciben el stack React copian [`stacks/react/.github/workflows/ci.yml`](stacks/react/.github/workflows/ci.yml) (`pnpm install --frozen-lockfile`, lint, build).
 
-- **Hook determinista:** `block-npm.sh` bloquea invocaciones de `npm`/`npx` y la creación o edición de `package-lock.json`.
-- **Regla de revisión (Reviewer):** comprobar `pnpm-lock.yaml`, `"packageManager": "pnpm@…"`, `onlyBuiltDependencies` auditado y `minimumReleaseAge` (p. ej. `1440`) en proyectos nuevos.
-
-Plantillas: `stacks/node/pnpm-workspace.yaml`, `stacks/node/.npmrc`, `stacks/react/pnpm-workspace.yaml`, `stacks/react/.npmrc`.
-
-## Stacks disponibles
-
-| Stack | Estado |
-|-------|--------|
-| **react** | Sin `useEffect` en `src/`/`app/`, hooks Cursor (shell + tools), anti-npm/`package-lock.json`, pnpm v10+, ESLint, pre-commit/pre-push |
-| **node** | Backend Node/TS: `AGENTS.md` con **reglas de revisión** de seguridad (fail-closed, rate limit admin, `.env` fuera de Git); hook determinista anti-npm/`npx`/`package-lock.json`; pnpm v10+ |
-| **postgres** | SQL parametrizado, límites y migraciones: `AGENTS.md`; hooks reservados |
-| **python** | Reservado (Ruff, mypy) |
-| **java** | Reservado (Checkstyle, SpotBugs); documentada regla futura `findAll()` sin args |
+---
 
 ## Contribuir
 
-Añade reglas en `base/AGENTS.md` solo si aplican a **todas** las tecnologías. Las reglas específicas van en `stacks/<tecnología>/AGENTS.md` y en hooks o linters del stack.
+- Reglas **universales** → solo [base/AGENTS.md](base/AGENTS.md).
+- Reglas y hooks **por tecnología** → `stacks/<stack>/` (hooks deterministas + `AGENTS.md`).
+- Nuevos hooks: mantener fail-closed, añadir pruebas en CI del harness, documentar en el README del stack y aquí si cambia el mapa global.
