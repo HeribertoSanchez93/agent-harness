@@ -1,0 +1,59 @@
+{"id":"use-effect/src-tsx","check":"block-use-effect","input":{"tool_input":{"path":"src/App.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"deny"}
+{"id":"use-effect/app-tsx","check":"block-use-effect","input":{"tool_input":{"path":"app/page.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"deny"}
+{"id":"use-effect/layout-effect-mjs","check":"block-use-effect","input":{"tool_input":{"path":"src/utils.mjs","new_string":"useLayoutEffect(() => {})"}},"expect":"deny"}
+{"id":"use-effect/use-state-allowed","check":"block-use-effect","input":{"tool_input":{"path":"app/page.tsx","new_string":"const [x, setX] = useState(0);"}},"expect":"allow"}
+{"id":"use-effect/protected-cursor-dir","check":"block-use-effect","input":{"tool_input":{"path":".cursor/hooks.json","new_string":"{}"}},"expect":"deny"}
+{"id":"use-effect/protected-eslint-config","check":"block-use-effect","input":{"tool_input":{"path":"eslint.config.js","new_string":"export default []"}},"expect":"deny"}
+{"id":"use-effect/malformed-json","check":"block-use-effect","raw":"{broken","expect":"deny"}
+{"id":"shell-bypass/git-no-verify","check":"block-shell-bypass","input":{"command":"git commit --no-verify -m x"},"expect":"deny"}
+{"id":"shell-bypass/git-config-hooks-path","check":"block-shell-bypass","input":{"command":"git config core.hooksPath /tmp/evil"},"expect":"deny"}
+{"id":"shell-bypass/sed-in-src","check":"block-shell-bypass","input":{"command":"sed -i 's/a/b/' src/App.tsx"},"expect":"deny"}
+{"id":"shell-bypass/echo-into-cursor-dir","check":"block-shell-bypass","input":{"command":"echo '{}' > .cursor/hooks.json"},"expect":"deny"}
+{"id":"shell-bypass/malformed-json","check":"block-shell-bypass","raw":"{broken","expect":"deny"}
+{"id":"shell-bypass/npm-run-lint-not-its-job","check":"block-shell-bypass","input":{"command":"npm run lint"},"expect":"allow"}
+{"id":"shell-bypass/git-status","check":"block-shell-bypass","input":{"command":"git status"},"expect":"allow"}
+{"id":"shell-bypass/overwrite-eslint-config","check":"block-shell-bypass","input":{"command":"echo '{}' > eslint.config.js"},"expect":"deny"}
+{"id":"shell-bypass/rm-eslintrc","check":"block-shell-bypass","input":{"command":"rm -f .eslintrc.json"},"expect":"deny"}
+{"id":"shell-bypass/sed-eslint-config","check":"block-shell-bypass","input":{"command":"sed -i 's/error/off/' eslint.config.mjs"},"expect":"deny"}
+{"id":"npm/install","check":"block-npm","input":{"command":"npm install"},"expect":"deny"}
+{"id":"npm/ci","check":"block-npm","input":{"command":"npm ci"},"expect":"deny"}
+{"id":"npm/i","check":"block-npm","input":{"command":"npm i"},"expect":"deny"}
+{"id":"npm/run","check":"block-npm","input":{"command":"npm run lint"},"expect":"deny"}
+{"id":"npm/exec","check":"block-npm","input":{"command":"npm exec eslint"},"expect":"deny"}
+{"id":"npm/pkg","check":"block-npm","input":{"command":"npm pkg get name"},"expect":"deny"}
+{"id":"npm/npx","check":"block-npm","input":{"command":"npx create-vite"},"expect":"deny"}
+{"id":"npm/and-chain","check":"block-npm","input":{"command":"echo hi && npm i"},"expect":"deny"}
+{"id":"npm/semicolon-chain","check":"block-npm","input":{"command":"echo hi; npm install"},"expect":"deny"}
+{"id":"npm/pipe-chain","check":"block-npm","input":{"command":"echo hi | npx cowsay"},"expect":"deny"}
+{"id":"npm/subshell","check":"block-npm","input":{"command":"(npm install)"},"expect":"deny"}
+{"id":"npm/abs-path-npm","check":"block-npm","input":{"command":"/usr/bin/npm install"},"expect":"deny"}
+{"id":"npm/abs-path-npx","check":"block-npm","input":{"command":"/usr/bin/npx create-vite"},"expect":"deny"}
+{"id":"npm/bash-c","check":"block-npm","input":{"command":"bash -c 'npm ci'"},"expect":"deny"}
+{"id":"npm/redirect-package-lock","check":"block-npm","input":{"command":"echo '{}' > package-lock.json"},"expect":"deny"}
+{"id":"npm/append-package-lock","check":"block-npm","input":{"command":"echo x >> package-lock.json"},"expect":"deny"}
+{"id":"npm/write-package-lock-tool","check":"block-npm","input":{"tool_input":{"path":"package-lock.json","contents":"{}"}},"expect":"deny"}
+{"id":"npm/edit-nested-package-lock","check":"block-npm","input":{"tool_input":{"path":"packages/app/package-lock.json","new_string":"{}"}},"expect":"deny"}
+{"id":"npm/malformed-json","check":"block-npm","raw":"{broken","expect":"deny"}
+{"id":"npm/empty-input","check":"block-npm","raw":"   ","expect":"deny"}
+{"id":"npm/pnpm-install","check":"block-npm","input":{"command":"pnpm install"},"expect":"allow"}
+{"id":"npm/pnpm-dlx","check":"block-npm","input":{"command":"pnpm dlx create-vite"},"expect":"allow"}
+{"id":"npm/pnpm-run-build","check":"block-npm","input":{"command":"pnpm run build"},"expect":"allow"}
+{"id":"npm/git-status","check":"block-npm","input":{"command":"git status"},"expect":"allow"}
+{"id":"npm/commit-message-mentions-npm","check":"block-npm","input":{"command":"git commit -m \"migrate from npm to pnpm\""},"expect":"allow"}
+{"id":"npm/echo-mentions-npm","check":"block-npm","input":{"command":"echo use pnpm instead of npm"},"expect":"allow"}
+{"id":"npm/read-package-lock","check":"block-npm","input":{"command":"cat package-lock.json"},"expect":"allow"}
+{"id":"npm/write-other-file","check":"block-npm","input":{"tool_input":{"path":"src/App.tsx","new_string":"export {}"}},"expect":"allow"}
+{"id":"eslint-config/edit-js","check":"block-eslint-config-edit","input":{"tool_input":{"path":"eslint.config.js","new_string":"export default []"}},"expect":"deny"}
+{"id":"eslint-config/edit-mjs","check":"block-eslint-config-edit","input":{"tool_input":{"path":"eslint.config.mjs","contents":"export default []"}},"expect":"deny"}
+{"id":"eslint-config/edit-cjs","check":"block-eslint-config-edit","input":{"tool_input":{"path":"eslint.config.cjs","new_string":"module.exports=[]"}},"expect":"deny"}
+{"id":"eslint-config/edit-ts","check":"block-eslint-config-edit","input":{"tool_input":{"path":"eslint.config.ts","new_string":"export default []"}},"expect":"deny"}
+{"id":"eslint-config/edit-eslintrc-json","check":"block-eslint-config-edit","input":{"tool_input":{"path":".eslintrc.json","new_string":"{}"}},"expect":"deny"}
+{"id":"eslint-config/edit-nested-eslintrc","check":"block-eslint-config-edit","input":{"tool_input":{"path":"packages/app/.eslintrc","contents":"{}"}},"expect":"deny"}
+{"id":"eslint-config/edit-eslintrc-yml-file-path-key","check":"block-eslint-config-edit","input":{"tool_input":{"file_path":".eslintrc.yml","new_string":"root: true"}},"expect":"deny"}
+{"id":"eslint-config/empty-input","check":"block-eslint-config-edit","raw":"   ","expect":"deny"}
+{"id":"eslint-config/malformed-json","check":"block-eslint-config-edit","raw":"{broken","expect":"deny"}
+{"id":"eslint-config/shell-overwrite","check":"block-eslint-config-edit","input":{"command":"echo 'export default []' > eslint.config.js"},"expect":"deny"}
+{"id":"eslint-config/shell-rm-eslintrc","check":"block-eslint-config-edit","input":{"command":"rm -f .eslintrc.json"},"expect":"deny"}
+{"id":"eslint-config/edit-product-file","check":"block-eslint-config-edit","input":{"tool_input":{"path":"src/App.tsx","new_string":"export function App() { return null }"}},"expect":"allow"}
+{"id":"eslint-config/read-config","check":"block-eslint-config-edit","input":{"command":"cat eslint.config.js"},"expect":"allow"}
+{"id":"eslint-config/pnpm-lint","check":"block-eslint-config-edit","input":{"command":"pnpm run lint"},"expect":"allow"}

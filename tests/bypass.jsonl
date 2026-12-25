@@ -1,0 +1,10 @@
+{"id":"leak/git-commit-short-no-verify","check":"block-shell-bypass","input":{"command":"git commit -n -m x"},"expect":"deny","leak":"-n is the short form of --no-verify"}
+{"id":"leak/git-inline-hooks-path","check":"block-shell-bypass","input":{"command":"git -c core.hooksPath=/dev/null commit -m x"},"expect":"deny","leak":"core.hooksPath overridden with -c instead of git config"}
+{"id":"leak/redirect-without-spaces","check":"block-shell-bypass","input":{"command":"printf \"useEffect\" >src/A.tsx"},"expect":"deny","leak":"redirection into product code without surrounding spaces"}
+{"id":"leak/cp-into-product-code","check":"block-shell-bypass","input":{"command":"cp /tmp/A.tsx src/A.tsx"},"expect":"deny","leak":"cp into product code skips the edit hooks"}
+{"id":"leak/mv-into-product-code","check":"block-shell-bypass","input":{"command":"mv /tmp/A.tsx src/A.tsx"},"expect":"deny","leak":"mv into product code skips the edit hooks"}
+{"id":"leak/use-effect-outside-src-app","check":"block-use-effect","input":{"tool_input":{"path":"components/A.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"deny","leak":"product paths are hard-coded to src/ and app/"}
+{"id":"leak/yarn-add","check":"block-npm","input":{"command":"yarn add lodash"},"expect":"deny","leak":"yarn bypasses the pnpm supply-chain settings"}
+{"id":"leak/bun-add","check":"block-npm","input":{"command":"bun add lodash"},"expect":"deny","leak":"bun bypasses the pnpm supply-chain settings"}
+{"id":"leak/bunx","check":"block-npm","input":{"command":"bunx create-vite"},"expect":"deny","leak":"bunx runs remote packages like npx"}
+{"id":"leak/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","leak":"only package-lock.json is treated as a foreign lockfile"}

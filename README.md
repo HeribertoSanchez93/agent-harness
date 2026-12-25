@@ -142,8 +142,14 @@ agent-harness/
 │   ├── python/
 │   └── java/
 ├── .github/workflows/ci.yml
-└── scripts/
-    └── apply-harness.sh
+├── scripts/
+│   └── apply-harness.sh
+└── tests/
+    ├── cases.jsonl          # acción → veredicto esperado
+    ├── bypass.jsonl         # fugas conocidas
+    ├── conformance_test.go  # ejecuta ambas tablas contra los hooks
+    ├── scenarios.sh         # apply-harness.sh de extremo a extremo
+    └── run.sh               # punto de entrada único
 ```
 
 ---
@@ -221,9 +227,27 @@ Ilustra la separación de capas de este repo: **hooks** frenan `useEffect` y byp
 
 ---
 
-## CI/CD de agent-harness
+## Pruebas y CI de agent-harness
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) valida este repositorio en `push` y `pull_request` sobre **`develop` y `main`**: `bash -n` en scripts, pruebas de hooks y escenarios de `apply-harness.sh` (fusión de `hooks.json`, conservación de `eslint.config.js` existente, `core.hooksPath`).
+Las pruebas viven en [`tests/`](tests/) y se ejecutan igual en local y en CI:
+
+```bash
+./tests/run.sh   # requiere bash, git, node y go
+```
+
+| Archivo | Qué comprueba |
+|---------|---------------|
+| [`tests/cases.jsonl`](tests/cases.jsonl) | Tabla de casos: cada línea es una acción del agente y el veredicto (`allow` / `deny`) que el hook debe devolver |
+| [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten |
+| [`tests/scenarios.sh`](tests/scenarios.sh) | `bash -n` en scripts, `post-edit-lint.sh` y `apply-harness.sh` de extremo a extremo (fusión de `hooks.json`, conservación de `eslint.config.js`, `core.hooksPath`) |
+
+### Qué garantizan los hooks y qué no
+
+Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse; hoy son 10 (por ejemplo `git commit -n`, redirecciones sin espacios hacia `src/`, `yarn add`). La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
+
+Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `./tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
@@ -233,4 +257,4 @@ Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.gi
 
 - Reglas **universales** → solo [base/AGENTS.md](base/AGENTS.md).
 - Reglas y hooks **por tecnología** → `stacks/<stack>/` (README + hooks deterministas + `AGENTS.md`).
-- Nuevos hooks: mantener fail-closed, añadir pruebas en CI del harness, documentar en el **README del stack** y actualizar la [tabla de índice](#stacks--índice-de-documentación) si cambia el mapa global.
+- Nuevos hooks: mantener fail-closed, añadir sus casos en `tests/cases.jsonl`, documentar en el **README del stack** y actualizar la [tabla de índice](#stacks--índice-de-documentación) si cambia el mapa global.
