@@ -4,9 +4,9 @@ Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a *
 
 ## Naturaleza de estas reglas (revisión del arnés, no hooks)
 
-Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`).
+Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`, o el bloqueo de `npm` / `npx` / `package-lock.json` vía `block-npm.sh`).
 
-Hasta que existan hooks `preToolUse` específicos para Node, el cumplimiento de estas reglas se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible.
+El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible. El hook `block-npm.sh` cubre solo la política mecánica de cadena de suministro (`npm`, `npx`, `package-lock.json`).
 
 ## Arquitectura y seguridad (revisión obligatoria)
 
@@ -27,6 +27,32 @@ Hasta que existan hooks `preToolUse` específicos para Node, el cumplimiento de 
 - **Ningún** secreto de producción en el repositorio: ni en código, ni en commits, ni en artefactos de build.
 - El **`.gitignore`** del proyecto debe ignorar `.env` y `.env.*`, permitiendo **solo** `.env.example` (o equivalente) con **placeholders vacíos** o valores ficticios claramente no secretos — nunca valores reales.
 - Los secretos viven **únicamente** en el proveedor de despliegue (p. ej. **Vercel Environment Variables**, vault del equipo, secretos de CI). No confíes en `.env` commiteado “solo para desarrollo” con claves reales.
+
+## Cadena de suministro: pnpm obligatorio (npm / npx prohibidos)
+
+En proyectos Node queda prohibido usar **`npm`**, **`npx`** y **`package-lock.json`**. El gestor obligatorio es **pnpm v10+** (bloqueo de lifecycle scripts por defecto, `minimumReleaseAge` y lista explícita `onlyBuiltDependencies`).
+
+### Hook determinista
+
+`.cursor/hooks/block-npm.sh` (fail-closed) se registra en `beforeShellExecution` y `preToolUse`:
+
+- Deniega invocaciones reales de `npm` y `npx` (`npm install`, `npm ci`, `npm i`, `npm run`, `npm exec`, `npm pkg`, `npx`, rutas como `/usr/bin/npm`, encadenados `&&` / `;` / `|`, subshells y `bash -c`).
+- Deniega crear o editar `package-lock.json`.
+- Si falta `node` y `python3`, o el JSON del hook está vacío o malformado, **deniega**.
+- Permite `pnpm`, `pnpm dlx`, `pnpm run` y texto que solo menciona `npm` sin ejecutar el binario.
+
+Sustituye `npx <pkg>` por `pnpm dlx <pkg>` y `npm run <script>` por `pnpm run <script>`.
+
+### Regla de revisión (Reviewer)
+
+El Reviewer y el agente deben comprobar en proyectos nuevos (y al migrar):
+
+- Existe **`pnpm-lock.yaml`** y no hay `package-lock.json`.
+- `package.json` fija `"packageManager": "pnpm@…"`.
+- Lifecycle scripts bloqueados: `onlyBuiltDependencies` auditado (lista explícita) y/o `ignoreScripts`.
+- `minimumReleaseAge` (recomendado `1440`) en `pnpm-workspace.yaml`.
+
+Plantillas de referencia: `stacks/node/pnpm-workspace.yaml` y `stacks/node/.npmrc`.
 
 ## Validación de entradas
 

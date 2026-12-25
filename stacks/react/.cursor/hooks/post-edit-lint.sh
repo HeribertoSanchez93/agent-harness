@@ -118,7 +118,7 @@ if command -v grep >/dev/null 2>&1; then
 fi
 
 MSG="agent-harness post-edit-lint: node_modules aún no está instalado (falta ./node_modules/.bin/eslint) y no hay eslint global en PATH."
-MSG+=" Ejecuta \`npm install && npm run lint\` antes de cerrar la tarea; el pre-commit y el CI también lo exigen."
+MSG+=" Ejecuta \`pnpm install && pnpm run lint\` antes de cerrar la tarea; el pre-commit y el CI también lo exigen. No uses npm ni npx."
 
 if [[ -n "$FORBIDDEN_LINES" ]]; then
   MSG+="
