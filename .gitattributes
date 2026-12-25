@@ -1,0 +1,4 @@
+# Shell scripts and case tables must keep LF endings on every platform.
+*.sh text eol=lf
+*.jsonl text eol=lf
+stacks/**/.githooks/* text eol=lf
