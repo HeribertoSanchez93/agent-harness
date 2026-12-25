@@ -55,7 +55,7 @@ Los agentes preparan PRs y corrigen CI; **no** deben mergear a `main` ni saltars
 
 ### Flujo extremo a extremo (diagrama)
 
-Vista operativa con roles especializados, retornos al **Orquestador** y ciclos de retroalimentación (compatible con el renderizador Mermaid de GitHub):
+Vista operativa de un vistazo (renderizador Mermaid de GitHub):
 
 ```mermaid
 flowchart TD
@@ -68,49 +68,34 @@ flowchart TD
   G1 -->|"usuario ajusta"| O
   G1 -->|"usuario aprueba"| O
 
-  O -->|"V1 por defecto: 1 Cloud Agent"| IN_CA["Entrada Cloud Agent<br/>AGENTS.md + hooks fail-closed"]
+  O -->|"V1: 1 Cloud Agent"| IN_CA["Entrada Cloud Agent<br/>AGENTS.md + hooks fail-closed"]
 
-  subgraph CA["V1 — pasadas secuenciales dentro de 1 Cloud Agent (sin subagentes paralelos internos)"]
+  subgraph CA["V1 — pasadas secuenciales (1 Cloud Agent)"]
     direction TB
     IN_CA --> RES["Research / Arquitectura<br/>Tier 1-2 cuando aplica"]
-    RES --> DEV["Developer Frontend / Backend<br/>Tier 2-3 · hooks deterministas fail-closed"]
+    RES --> DEV["Developer · Frontend / Backend<br/>Tier 2-3 · hooks fail-closed"]
     DEV --> TST["Tester<br/>lint · build · typecheck · tests = 0 errores"]
     TST -->|"OK"| REV["Reviewer<br/>auditoría semántica AGENTS.md"]
     TST -->|"falla"| DEV
     REV -->|"hallazgos"| DEV
-    REV -->|"hallazgos"| O
+    REV -->|"OK"| DEL["PR · reporte · puerta de entrega"]
   end
 
-  RES -->|"hallazgos / diseño"| O
-  DEV -->|"implementación"| O
-  TST -->|"bloqueo / reenvío"| O
-  REV -->|"entrega"| DEL["PR abierto · reporte de pruebas · bloqueo"]
+  DEL -->|"resultados"| O
 
-  DEL --> O
+  PAR["Agentes independientes<br/>(hasta 3 en paralelo — V2 / Mesa de Directores)"]
+  O -.->|"alternativa paralela"| PAR
+  PAR -.->|"resultados"| O
+
   O -->|"valida y resume"| G2{"Gate 2 humano + CI"}
 
-  subgraph PAR["Frentes independientes / Mesa de Directores — Orquestador lanza agentes separados (máx. 3; V2 / proyectos grandes)"]
-    direction LR
-    F1["Cloud Agent frente 1"]
-    F2["Cloud Agent frente 2"]
-    F3["Cloud Agent frente 3"]
-  end
-
-  O -.->|"alternativa paralela"| F1
-  O -.-> F2
-  O -.-> F3
-  F1 -->|"resultados"| O
-  F2 -->|"resultados"| O
-  F3 -->|"resultados"| O
-  O -->|"sintetiza o reasigna"| G2
-
   G2 --> U
-  U -->|"aprueba merge feature → develop"| DEV_BR["rama develop"]
-  G2 -->|"pide cambios · conflictos merge"| O
+  U -->|"merge feature → develop"| DEV_BR["rama develop"]
+  G2 -->|"pide cambios"| O
   DEV_BR --> PREV["Preview Vercel develop"]
-  PREV -->|"bugs o feedback en preview"| O
+  PREV -->|"feedback preview"| O
   PREV -->|"validación OK"| PRMAIN["PR develop → main"]
-  U -->|"Gate 2: merge a producción"| PRMAIN
+  U -->|"merge a producción"| PRMAIN
   PRMAIN --> PROD["Producción Vercel"]
 ```
 
