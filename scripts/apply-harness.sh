@@ -42,6 +42,117 @@ TARGET="$(cd "$TARGET_RAW" && pwd)"
 STACKS_CSV=$(IFS=,; echo "${STACK_NAMES[*]}")
 echo "Aplicando harness: stacks=$STACKS_CSV destino=$TARGET"
 
+HOOKS_JSON_SOURCES=()
+
+copy_if_missing() {
+  local src="$1"
+  local dest="$2"
+  local label="$3"
+  if [[ -f "$src" && ! -f "$dest" ]]; then
+    cp "$src" "$dest"
+    echo "  $label"
+  fi
+}
+
+merge_hooks_json() {
+  local dest="$1"
+  shift
+  local sources=("$@")
+  if [[ ${#sources[@]} -eq 0 ]]; then
+    return 0
+  fi
+
+  mkdir -p "$(dirname "$dest")"
+
+  if command -v node >/dev/null 2>&1; then
+    node - "$dest" "${sources[@]}" <<'NODE'
+const fs = require('fs');
+const dest = process.argv[2];
+const sources = process.argv.slice(3);
+const merged = { version: 1, hooks: {} };
+const seen = {};
+
+for (const file of sources) {
+  if (!file || !fs.existsSync(file)) continue;
+  let data;
+  try {
+    data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    console.error(`Error: hooks.json malformado en ${file}`);
+    process.exit(1);
+  }
+  if (typeof data.version === 'number' && data.version > merged.version) {
+    merged.version = data.version;
+  }
+  const hooks = data.hooks && typeof data.hooks === 'object' ? data.hooks : {};
+  for (const [event, entries] of Object.entries(hooks)) {
+    if (!Array.isArray(entries)) continue;
+    if (!merged.hooks[event]) merged.hooks[event] = [];
+    if (!seen[event]) seen[event] = new Set();
+    for (const entry of entries) {
+      if (!entry || typeof entry !== 'object') continue;
+      const key = `${entry.command || ''}::${entry.matcher || ''}`;
+      if (seen[event].has(key)) continue;
+      seen[event].add(key);
+      merged.hooks[event].push(entry);
+    }
+  }
+}
+
+fs.writeFileSync(dest, JSON.stringify(merged, null, 2) + '\n');
+NODE
+    return
+  fi
+
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$dest" "${sources[@]}" <<'PY'
+import json, os, sys
+
+dest = sys.argv[1]
+sources = sys.argv[2:]
+merged = {"version": 1, "hooks": {}}
+seen = {}
+
+for path in sources:
+    if not path or not os.path.isfile(path):
+        continue
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except json.JSONDecodeError:
+        print(f"Error: hooks.json malformado en {path}", file=sys.stderr)
+        raise SystemExit(1)
+    version = data.get("version", 1)
+    if isinstance(version, int) and version > merged["version"]:
+        merged["version"] = version
+    hooks = data.get("hooks") or {}
+    if not isinstance(hooks, dict):
+        continue
+    for event, entries in hooks.items():
+        if not isinstance(entries, list):
+            continue
+        merged["hooks"].setdefault(event, [])
+        seen.setdefault(event, set())
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            key = f"{entry.get('command') or ''}::{entry.get('matcher') or ''}"
+            if key in seen[event]:
+                continue
+            seen[event].add(key)
+            merged["hooks"][event].append(entry)
+
+with open(dest, "w", encoding="utf-8") as fh:
+    json.dump(merged, fh, indent=2, ensure_ascii=False)
+    fh.write("\n")
+PY
+    return
+  fi
+
+  echo "Error: se necesita node o python3 para fusionar .cursor/hooks.json" >&2
+  exit 1
+}
+
 apply_stack_artifacts() {
   local STACK="$1"
   local STACK_DIR="$HARNESS_ROOT/stacks/$STACK"
@@ -52,24 +163,8 @@ apply_stack_artifacts() {
     echo "  [$STACK] Copiado eslint.config.js"
   fi
 
-  # .cursor/hooks.json y scripts
-  if [[ -f "$STACK_DIR/.cursor/hooks.json" ]]; then
-    mkdir -p "$TARGET/.cursor/hooks"
-    cp "$STACK_DIR/.cursor/hooks.json" "$TARGET/.cursor/hooks.json"
-    if [[ -d "$STACK_DIR/.cursor/hooks" ]]; then
-      shopt -s nullglob
-      for hook in "$STACK_DIR/.cursor/hooks/"*; do
-        [[ -f "$hook" ]] || continue
-        base="$(basename "$hook")"
-        cp "$hook" "$TARGET/.cursor/hooks/$base"
-        if [[ -x "$hook" ]]; then
-          chmod +x "$TARGET/.cursor/hooks/$base"
-        fi
-      done
-      shopt -u nullglob
-    fi
-    echo "  [$STACK] Copiado .cursor/hooks.json y hooks/"
-  elif [[ -d "$STACK_DIR/.cursor/hooks" ]]; then
+  # scripts de hooks (aunque el stack aún no tenga hooks.json)
+  if [[ -d "$STACK_DIR/.cursor/hooks" ]]; then
     mkdir -p "$TARGET/.cursor/hooks"
     shopt -s nullglob
     for hook in "$STACK_DIR/.cursor/hooks/"*; do
@@ -83,6 +178,19 @@ apply_stack_artifacts() {
     done
     shopt -u nullglob
   fi
+
+  if [[ -f "$STACK_DIR/.cursor/hooks.json" ]]; then
+    HOOKS_JSON_SOURCES+=("$STACK_DIR/.cursor/hooks.json")
+    echo "  [$STACK] Registrado .cursor/hooks.json para fusión"
+  elif [[ -d "$STACK_DIR/.cursor/hooks" ]]; then
+    echo "  [$STACK] Copiados scripts en .cursor/hooks/"
+  fi
+
+  # Plantillas pnpm (solo si el destino aún no las tiene)
+  copy_if_missing "$STACK_DIR/pnpm-workspace.yaml" "$TARGET/pnpm-workspace.yaml" \
+    "[$STACK] Copiado pnpm-workspace.yaml (plantilla pnpm v10+)"
+  copy_if_missing "$STACK_DIR/.npmrc" "$TARGET/.npmrc" \
+    "[$STACK] Copiado .npmrc (plantilla pnpm v10+)"
 
   # .githooks
   if [[ -d "$STACK_DIR/.githooks" ]]; then
@@ -130,9 +238,18 @@ apply_stack_artifacts() {
   done
 } >"$TARGET/AGENTS.md"
 
+if [[ -f "$TARGET/.cursor/hooks.json" ]]; then
+  HOOKS_JSON_SOURCES=("$TARGET/.cursor/hooks.json" "${HOOKS_JSON_SOURCES[@]}")
+fi
+
 for STACK in "${STACK_NAMES[@]}"; do
   apply_stack_artifacts "$STACK"
 done
+
+if [[ ${#HOOKS_JSON_SOURCES[@]} -gt 0 ]]; then
+  merge_hooks_json "$TARGET/.cursor/hooks.json" "${HOOKS_JSON_SOURCES[@]}"
+  echo "  Fusionado .cursor/hooks.json (${#HOOKS_JSON_SOURCES[@]} fuente(s), sin duplicados)"
+fi
 
 if [[ -d "$TARGET/.git" ]]; then
   git -C "$TARGET" config core.hooksPath .githooks
@@ -148,4 +265,5 @@ if [[ ! -d "$TARGET/.git" ]]; then
   echo "  git config core.hooksPath .githooks"
   echo ""
 fi
-echo "Revisa que el proyecto tenga los scripts de cada stack (p. ej. npm run lint / npm run build en React)."
+echo "Revisa que el proyecto tenga los scripts de cada stack (p. ej. pnpm run lint / pnpm run build en React)."
+echo "En Node y React usa pnpm (v10+); npm, npx y package-lock.json están prohibidos."

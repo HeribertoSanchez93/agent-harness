@@ -9,12 +9,17 @@ if [[ ! -f package.json ]]; then
   exit 0
 fi
 
-if ! npm run lint; then
-  echo "pre-push: npm run lint falló. Push rechazado." >&2
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "pre-push: se requiere pnpm (npm está prohibido por cadena de suministro)." >&2
   exit 1
 fi
 
-if ! npm run build; then
-  echo "pre-push: npm run build falló. Push rechazado." >&2
+if ! pnpm run lint; then
+  echo "pre-push: pnpm run lint falló. Push rechazado." >&2
+  exit 1
+fi
+
+if ! pnpm run build; then
+  echo "pre-push: pnpm run build falló. Push rechazado." >&2
   exit 1
 fi

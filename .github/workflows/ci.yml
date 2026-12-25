@@ -96,6 +96,74 @@ jobs:
           OUT=$(printf '%s' '{"command":"git status"}' | "$HOOK")
           assert_contains "git status" "$OUT" '"permission":"allow"'
 
+      - name: Test block-npm.sh
+        run: |
+          set -euo pipefail
+          HOOK="./stacks/react/.cursor/hooks/block-npm.sh"
+          HOOK_NODE="./stacks/node/.cursor/hooks/block-npm.sh"
+          chmod +x "$HOOK" "$HOOK_NODE"
+          cmp "$HOOK" "$HOOK_NODE"
+
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+
+          deny_cmd() {
+            local label="$1"
+            local payload="$2"
+            local OUT
+            OUT=$(printf '%s' "$payload" | "$HOOK")
+            assert_contains "$label" "$OUT" '"permission":"deny"'
+          }
+
+          allow_cmd() {
+            local label="$1"
+            local payload="$2"
+            local OUT
+            OUT=$(printf '%s' "$payload" | "$HOOK")
+            assert_contains "$label" "$OUT" '"permission":"allow"'
+          }
+
+          deny_cmd "npm install" '{"command":"npm install"}'
+          deny_cmd "npm ci" '{"command":"npm ci"}'
+          deny_cmd "npm i" '{"command":"npm i"}'
+          deny_cmd "npm run" '{"command":"npm run lint"}'
+          deny_cmd "npm exec" '{"command":"npm exec eslint"}'
+          deny_cmd "npm pkg" '{"command":"npm pkg get name"}'
+          deny_cmd "npx create-vite" '{"command":"npx create-vite"}'
+          deny_cmd "echo hi && npm i" '{"command":"echo hi && npm i"}'
+          deny_cmd "semicolon chain" '{"command":"echo hi; npm install"}'
+          deny_cmd "pipe chain" '{"command":"echo hi | npx cowsay"}'
+          deny_cmd "subshell" '{"command":"(npm install)"}'
+          deny_cmd "abs path npm" '{"command":"/usr/bin/npm install"}'
+          deny_cmd "abs path npx" '{"command":"/usr/bin/npx create-vite"}'
+          deny_cmd "bash -c npm" '{"command":"bash -c '\''npm ci'\''"}'
+          deny_cmd "redirect package-lock" '{"command":"echo '\''{}'\'' > package-lock.json"}'
+          deny_cmd "append package-lock" '{"command":"echo x >> package-lock.json"}'
+          deny_cmd "write package-lock tool" '{"tool_input":{"path":"package-lock.json","contents":"{}"}}'
+          deny_cmd "edit nested package-lock" '{"tool_input":{"path":"packages/app/package-lock.json","new_string":"{}"}}'
+          deny_cmd "malformed JSON" '{broken'
+          deny_cmd "empty JSON" '   '
+
+          allow_cmd "pnpm install" '{"command":"pnpm install"}'
+          allow_cmd "pnpm dlx" '{"command":"pnpm dlx create-vite"}'
+          allow_cmd "pnpm run build" '{"command":"pnpm run build"}'
+          allow_cmd "git status" '{"command":"git status"}'
+          allow_cmd "commit mentions npm" '{"command":"git commit -m \"migrate from npm to pnpm\""}'
+          allow_cmd "echo mentions npm" '{"command":"echo use pnpm instead of npm"}'
+          allow_cmd "read package-lock" '{"command":"cat package-lock.json"}'
+          allow_cmd "write other file" '{"tool_input":{"path":"src/App.tsx","new_string":"export {}"}}'
+
+          OUT=$(printf '%s' '{"command":"npm install"}' | "$HOOK_NODE")
+          assert_contains "node copy npm install" "$OUT" '"permission":"deny"'
+
       - name: Test post-edit-lint.sh without node_modules
         run: |
           set -euo pipefail
@@ -134,14 +202,35 @@ jobs:
           test -f "$TMP/.cursor/hooks.json"
           test -x "$TMP/.cursor/hooks/block-use-effect.sh"
           test -x "$TMP/.cursor/hooks/block-shell-bypass.sh"
+          test -x "$TMP/.cursor/hooks/block-npm.sh"
           test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
           test -f "$TMP/eslint.config.js"
+          test -f "$TMP/pnpm-workspace.yaml"
+          test -f "$TMP/.npmrc"
+          grep -q 'block-npm' "$TMP/.cursor/hooks.json"
+          grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
           test "$(git -C "$TMP" config --get core.hooksPath)" = ".githooks"
           test -x "$TMP/.githooks/pre-push"
-          grep -q 'npm run lint' "$TMP/.githooks/pre-push"
-          grep -q 'npm run build' "$TMP/.githooks/pre-push"
+          grep -q 'pnpm run lint' "$TMP/.githooks/pre-push"
+          grep -q 'pnpm run build' "$TMP/.githooks/pre-push"
 
-      - name: Test apply-harness.sh react node postgres (merged AGENTS.md)
+      - name: Test apply-harness.sh node only
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          "$GITHUB_WORKSPACE/scripts/apply-harness.sh" node "$TMP"
+          test -f "$TMP/.cursor/hooks.json"
+          test -x "$TMP/.cursor/hooks/block-npm.sh"
+          grep -q 'block-npm' "$TMP/.cursor/hooks.json"
+          grep -q 'Reglas del stack Node.js' "$TMP/AGENTS.md"
+          test -f "$TMP/pnpm-workspace.yaml"
+          test -f "$TMP/.npmrc"
+          if grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"; then
+            echo "FAIL: stack node no debe registrar block-use-effect" >&2
+            exit 1
+          fi
+
+      - name: Test apply-harness.sh react node postgres (merged AGENTS.md + hooks)
         run: |
           set -euo pipefail
           TMP=$(mktemp -d)
@@ -153,5 +242,31 @@ jobs:
           test -f "$TMP/eslint.config.js"
           test -f "$TMP/.cursor/hooks.json"
           test -x "$TMP/.cursor/hooks/block-use-effect.sh"
-          # Stacks node/postgres solo reservan hooks; no deben sobrescribir hooks.json de React
+          test -x "$TMP/.cursor/hooks/block-shell-bypass.sh"
+          test -x "$TMP/.cursor/hooks/block-npm.sh"
+          test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
           grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
+          grep -q 'block-shell-bypass' "$TMP/.cursor/hooks.json"
+          grep -q 'block-npm' "$TMP/.cursor/hooks.json"
+          grep -q 'post-edit-lint' "$TMP/.cursor/hooks.json"
+          COUNT=$(grep -c 'block-npm.sh' "$TMP/.cursor/hooks.json")
+          if [[ "$COUNT" -ne 2 ]]; then
+            echo "FAIL: block-npm.sh debe aparecer exactamente 2 veces (shell + preToolUse), got $COUNT" >&2
+            cat "$TMP/.cursor/hooks.json" >&2
+            exit 1
+          fi
+          python3 - "$TMP/.cursor/hooks.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          hooks = data["hooks"]
+          for event, entries in hooks.items():
+              keys = [(e.get("command"), e.get("matcher")) for e in entries]
+              if len(keys) != len(set(keys)):
+                  raise SystemExit(f"duplicados en {event}: {keys}")
+          cmds = [e["command"] for e in hooks.get("beforeShellExecution", [])]
+          assert "./.cursor/hooks/block-shell-bypass.sh" in cmds
+          assert "./.cursor/hooks/block-npm.sh" in cmds
+          pre = [e["command"] for e in hooks.get("preToolUse", [])]
+          assert "./.cursor/hooks/block-use-effect.sh" in pre
+          assert "./.cursor/hooks/block-npm.sh" in pre
+          PY

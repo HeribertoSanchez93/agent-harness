@@ -1,13 +1,26 @@
-# Stack Node.js / TypeScript (reservado y en evolución)
+# Stack Node.js / TypeScript
 
-Este directorio concentra **reglas duras** y el espacio para **hooks deterministas** del stack **Node.js** y **TypeScript**: APIs backend, workers y **Vercel Serverless Functions**.
+Este directorio concentra **reglas duras**, el hook determinista de cadena de suministro y el espacio para hooks futuros del stack **Node.js** y **TypeScript**: APIs backend, workers y **Vercel Serverless Functions**.
 
-## Propósito
+## Capas de enforcement
 
-- Guiar a agentes y humanos con convenciones de seguridad, tipado y límites operativos en código servidor.
-- Dejar preparado el mismo patrón modular que `stacks/react/`: `AGENTS.md`, `.cursor/hooks/` y futuros linters en CI.
+| Capa | Dónde vive | Qué hace |
+|------|------------|----------|
+| **Hook determinista** | `.cursor/hooks.json` + `.cursor/hooks/block-npm.sh` | Bloqueo mecánico fail-closed de **`npm`**, **`npx`** y **`package-lock.json`**. JSON vacío o malformado, o ausencia de `node`/`python3`, deniega. |
+| **Regla de revisión (Reviewer)** | `AGENTS.md` | En proyectos nuevos: `pnpm-lock.yaml`, `packageManager` fijado a pnpm, `onlyBuiltDependencies` auditado y `minimumReleaseAge`. El resto de reglas Node (validación, secretos, timeouts) también se revisan con criterio semántico. |
 
-## Reglas base (documentales hoy)
+## Cadena de suministro (pnpm v10+)
+
+Queda prohibido `npm`, `npx` y `package-lock.json`. Usa `pnpm install`, `pnpm run` y `pnpm dlx`.
+
+Plantillas de referencia (se copian al aplicar el harness si el destino aún no las tiene):
+
+- [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) — `minimumReleaseAge: 1440`, `onlyBuiltDependencies`, `ignoreScripts`
+- [`.npmrc`](./.npmrc) — `engine-strict` e `ignore-scripts`
+
+En `package.json` del proyecto: `"packageManager": "pnpm@10.33.4"` (o otra v10+ fijada por el equipo).
+
+## Reglas base (revisión)
 
 Documentadas en `AGENTS.md` de este stack y fusionadas con `base/AGENTS.md` al aplicar el harness:
 
@@ -19,7 +32,7 @@ Documentadas en `AGENTS.md` de este stack y fusionadas con `base/AGENTS.md` al a
 
 ## Hooks y linters planificados (deterministas)
 
-Cuando se implementen, vivirán en `.cursor/hooks.json` y scripts bajo `.cursor/hooks/`:
+Además de `block-npm.sh`, cuando se implementen otros hooks vivirán en `.cursor/hooks.json` y scripts bajo `.cursor/hooks/`:
 
 | Idea | Objetivo |
 |------|----------|
@@ -29,4 +42,10 @@ Cuando se implementen, vivirán en `.cursor/hooks.json` y scripts bajo `.cursor/
 | Payload sin validación | Alertar o denegar handlers que lean `req.body` sin esquema (Zod, valibot, etc.) |
 | `pre-commit` / CI | `tsc --noEmit`, ESLint server, pruebas unitarias de handlers críticos |
 
-Mientras no existan hooks mecánicos, aplica `./scripts/apply-harness.sh node <proyecto>` para fusionar `AGENTS.md` y reservar `.cursor/hooks/`.
+Aplica el stack con:
+
+```bash
+./scripts/apply-harness.sh node <proyecto>
+```
+
+Fullstack: `./scripts/apply-harness.sh react node postgres <proyecto>`. La fusión de `.cursor/hooks.json` conserva los hooks de React y añade `block-npm.sh` sin duplicados.

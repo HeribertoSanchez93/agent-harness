@@ -2,6 +2,32 @@
 
 Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a **backend Node**, **TypeScript** y **funciones serverless** (p. ej. Vercel Functions, rutas API).
 
+## Cadena de suministro: pnpm obligatorio (npm / npx prohibidos)
+
+En proyectos Node queda prohibido usar **`npm`**, **`npx`** y **`package-lock.json`**. El gestor obligatorio es **pnpm v10+** (bloqueo de lifecycle scripts por defecto, `minimumReleaseAge` y lista explícita `onlyBuiltDependencies`).
+
+### Hook determinista
+
+`.cursor/hooks/block-npm.sh` (fail-closed) se registra en `beforeShellExecution` y `preToolUse`:
+
+- Deniega invocaciones reales de `npm` y `npx` (`npm install`, `npm ci`, `npm i`, `npm run`, `npm exec`, `npm pkg`, `npx`, rutas como `/usr/bin/npm`, encadenados `&&` / `;` / `|`, subshells y `bash -c`).
+- Deniega crear o editar `package-lock.json`.
+- Si falta `node` y `python3`, o el JSON del hook está vacío o malformado, **deniega**.
+- Permite `pnpm`, `pnpm dlx`, `pnpm run` y texto que solo menciona `npm` sin ejecutar el binario.
+
+Sustituye `npx <pkg>` por `pnpm dlx <pkg>` y `npm run <script>` por `pnpm run <script>`.
+
+### Regla de revisión (Reviewer)
+
+El Reviewer y el agente deben comprobar en proyectos nuevos (y al migrar):
+
+- Existe **`pnpm-lock.yaml`** y no hay `package-lock.json`.
+- `package.json` fija `"packageManager": "pnpm@…"`.
+- Lifecycle scripts bloqueados: `onlyBuiltDependencies` auditado (lista explícita) y/o `ignoreScripts`.
+- `minimumReleaseAge` (recomendado `1440`) en `pnpm-workspace.yaml`.
+
+Plantillas de referencia: `stacks/node/pnpm-workspace.yaml` y `stacks/node/.npmrc`.
+
 ## Validación de entradas
 
 - Toda ruta pública o autenticada debe validar **body**, **query** y parámetros de ruta con un esquema explícito (Zod, valibot, etc.) **antes** de lógica de negocio o acceso a datos.

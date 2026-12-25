@@ -1,0 +1,21 @@
+# Plantilla de referencia agent-harness (pnpm v10+).
+# Cópiala a la raíz del proyecto. En pnpm 10+ los ajustes de
+# seguridad viven en este archivo (también en repos de un solo paquete).
+#
+# minimumReleaseAge: minutos desde la publicación antes de poder instalar
+# una versión (1440 = 24 h). Reduce el riesgo de releases comprometidas.
+minimumReleaseAge: 1440
+
+# pnpm v10 no ejecuta lifecycle scripts (preinstall/install/postinstall)
+# de dependencias salvo las listadas aquí. Vacía = ninguna hasta auditoría.
+# Tras revisar el árbol, añade solo paquetes que realmente necesiten build
+# nativo (p. ej. esbuild, sharp). En pnpm >= 10.26 también puedes usar
+# allowBuilds: { esbuild: true }.
+onlyBuiltDependencies: []
+
+# Falla si un paquete necesita build y no está permitido.
+strictDepBuilds: true
+
+# No ejecutar scripts lifecycle durante install. Los scripts de proyecto
+# (`pnpm run lint`, `pnpm run build`, `pnpm test`) siguen disponibles.
+ignoreScripts: true

@@ -9,7 +9,12 @@ if [[ ! -f package.json ]]; then
   exit 0
 fi
 
-if ! npm run lint; then
-  echo "pre-commit: npm run lint falló. Commit rechazado." >&2
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "pre-commit: se requiere pnpm (npm está prohibido por cadena de suministro)." >&2
+  exit 1
+fi
+
+if ! pnpm run lint; then
+  echo "pre-commit: pnpm run lint falló. Commit rechazado." >&2
   exit 1
 fi

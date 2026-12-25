@@ -4,11 +4,18 @@
     "beforeShellExecution": [
       {
         "command": "./.cursor/hooks/block-shell-bypass.sh"
+      },
+      {
+        "command": "./.cursor/hooks/block-npm.sh"
       }
     ],
     "preToolUse": [
       {
         "command": "./.cursor/hooks/block-use-effect.sh",
+        "matcher": "Write|Edit|StrReplace|MultiEdit"
+      },
+      {
+        "command": "./.cursor/hooks/block-npm.sh",
         "matcher": "Write|Edit|StrReplace|MultiEdit"
       }
     ],
