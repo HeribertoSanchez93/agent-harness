@@ -4,6 +4,81 @@
 
 Documentación por stack: [react](stacks/react/README.md) · [node](stacks/node/README.md) · [postgres](stacks/postgres/README.md) · [java](stacks/java/README.md). Reglas universales: [base/AGENTS.md](base/AGENTS.md).
 
+## Cómo se orquesta Software Factory V1
+
+Orquestación de extremo a extremo: quién decide, cómo ejecuta un Cloud Agent en V1, cuándo abrir paralelismo y qué papel tiene el humano en los gates. El detalle de reglas para agentes vive en [base/AGENTS.md](base/AGENTS.md#orquestación-v1--1-cloud-agent-secuencial).
+
+### Rol del Orquestador (Chief of Staff / Orquestador)
+
+El Orquestador es el punto de entrada humano-asistido de la fábrica (por ejemplo, una conversación coordinada en Grok Build / Cursor). Recibe la petición del usuario, **define alcance y riesgo (Gate 1)**, elige el **Tier de modelo** adecuado para cada tarea y **aplica el harness** (`apply-harness.sh` + stacks) en el repositorio destino antes de delegar la ejecución a un Cloud Agent.
+
+### Ejecución V1 — un Cloud Agent secuencial por MVP
+
+En **V1** no se asume un enjambre de agentes dentro de un mismo MVP: un Cloud Agent **no** lanza subagentes en paralelo salvo que el Orquestador abra frentes separados (ver más abajo). Un solo Cloud Agent recorre el ciclo completo de forma **secuencial**, con **pasadas internas** explícitas:
+
+1. **Implementación** — código y docs gobernados por hooks deterministas **fail-closed** (`preToolUse`, `beforeShellExecution`, `postToolUse`) y por [base/AGENTS.md](base/AGENTS.md) + stacks activos.
+2. **Tester** — verificación real en el proyecto: `lint`, `build`, `typecheck` y tests del stack con **0 errores** (misma filosofía que la [puerta obligatoria de entrega](base/AGENTS.md#puerta-obligatoria-de-entrega)).
+3. **Reviewer** — auditoría semántica contra `AGENTS.md`: seguridad fail-closed, rate limiting (incl. admin), secretos fuera del repo, paginación SQL, cadena de suministro pnpm, etc.
+
+Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el PR.
+
+### Cuándo sí se abre paralelismo (FinOps / cuota)
+
+| Modo | Límite | Cuándo |
+|------|--------|--------|
+| **Por defecto** | **1 hilo secuencial** | Casi todo el trabajo diario y cada MVP V1 |
+| **`swarm` / `zerg` / mesa de directores** | **Máximo 3** frentes en paralelo | Arquitectura compleja con perspectivas contrastantes, o frentes **grandes e independientes** entre sí; cada frente lo lanza el **Orquestador** como Cloud Agent (o subagente) **separado**, no el agente del MVP por dentro |
+| **`mega swarm`** | **Tope absoluto 4** | Solo con **confirmación explícita previa** del usuario |
+| **`deep think` / auditorías** | **2–3 pasadas** enfocadas | Revisiones profundas; sin bucles infinitos de “una pasada más” |
+
+Misma política documentada para agentes en [base/AGENTS.md — Tope de subagentes](base/AGENTS.md#tope-de-subagentes-y-pasadas).
+
+### Matriz de modelos (4 Tiers — FinOps)
+
+El Orquestador asigna el Tier en **Gate 1**; el Cloud Agent no debe usar el modelo más caro por defecto.
+
+| Tier | Cuándo | Modelo y esfuerzo |
+|------|--------|-------------------|
+| **1 — Arquitectura / análisis complejo** | Diseño de sistemas, migraciones grandes, decisiones irreversibles, varios dominios | `grok-4.7` con `reasoning_effort: "high"`; `xhigh` **solo** si el usuario lo pide explícitamente |
+| **2 — Código sensible** | Auth, seguridad, concurrencia, N+1, memoria, datos críticos | `grok-4.7` con `reasoning_effort: "medium"` o `"high"` (en casos límite, `grok-4.6` con `effort: "high"` como en [matriz base](base/AGENTS.md#matriz-de-modelos-4-niveles--ahorro-de-tokens-en-cloud-agents)) |
+| **3 — Boilerplate y producto habitual** | CRUD, UI estándar, landings, formularios simples | `grok-4.7` `low`, `grok-4.6` `low`/`medium`, o `composer-2.5` |
+| **4 — Documentación y trivias** | README, typos, renombrados mecánicos | `grok-4.5` `low`, `composer-2.5`, o `claude-haiku-5-5` / `gemini-3.8-flash` `low` |
+
+### Gates humanos y defensa sin GitHub Rulesets de pago
+
+| Gate | Momento | Humano | Defensa técnica (fail-closed) |
+|------|---------|--------|-------------------------------|
+| **Gate 1** | Antes de ejecutar | Aprueba **alcance** (qué se toca: código, hooks, solo docs, etc.) y **Tier** de modelo | Acuerdo explícito; el Orquestador no dispara trabajo fuera de ese alcance |
+| **Gate 2** | Antes de **merge** de PRs | **Solo el humano** mergea (`feature/*` → `develop`, luego `develop` → `main` tras preview) | Hooks Cursor (`preToolUse`, `beforeShellExecution`), `.githooks/` (bloqueo de `--no-verify` vía shell), **GitHub Actions CI** en el PR — en lugar de depender de GitHub Rulesets de pago |
+
+Los agentes preparan PRs y corrigen CI; **no** deben mergear a `main` ni saltarse el preview de `develop` salvo hotfix crítico acordado.
+
+### Flujo extremo a extremo (diagrama)
+
+```text
+Usuario
+   │
+   ▼
+Orquestador ── Gate 1: alcance + Tier de modelo + harness en repo destino
+   │
+   ▼
+Cloud Agent (V1, secuencial — sin subagentes paralelos internos)
+   │  1. Implementación  (hooks fail-closed + AGENTS.md)
+   │  2. Tester          (lint, build, typecheck, tests → 0 errores)
+   │  3. Reviewer        (auditoría semántica AGENTS.md)
+   ▼
+PR → develop          CI + Gate 2 humano (review / merge)
+   │
+   ▼
+develop ──► Preview Vercel ──► pruebas manuales (gate de validación preview)
+   │
+   ▼
+PR develop → main     Gate 2 humano (merge a producción)
+   │
+   ▼
+main ──► Producción (Vercel)
+```
+
 ---
 
 ## Filosofía — Software Factory V1
@@ -19,28 +94,7 @@ Los hooks **no sustituyen** al Reviewer en seguridad de negocio: un handler pued
 
 ### Flujo de trabajo (gates y Gitflow)
 
-```text
-Gate 1 — Alcance
-    Acuerdo explícito de qué se cambia (código, hooks, solo documentación, etc.)
-        │
-        ▼
-Ejecución
-    Rama de trabajo desde develop · harness aplicado · implementación
-        │
-        ▼
-Puerta de entrega (local + hooks Cursor)
-    preToolUse/postToolUse sin denegaciones · lint/build/typecheck en 0 errores · pre-commit si hay .githooks
-        │
-        ▼
-PR → develop
-    CI + revisión humana/agente (Gate 2 — Reviewer: AGENTS.md, seguridad, diseño)
-        │
-        ▼
-develop  ──►  Preview Deployment (Vercel)  ──►  pruebas manuales
-        │
-        ▼
-PR develop → main  ──►  producción (Vercel)
-```
+Resumen operativo alineado con [Cómo se orquesta Software Factory V1](#cómo-se-orquesta-software-factory-v1): Gate 1 (alcance + Tier) → Cloud Agent secuencial (Implementación → Tester → Reviewer) → PR a `develop` → preview → PR a `main`.
 
 **Ramas** (`main` = producción, `develop` = integración con preview): trabajo en `feature/*`, `fix/*` o `cursor/*` desde **`develop`**; PRs de features con base **`develop`**, no `main` (salvo hotfixes críticos acordados). Detalle completo en [base/AGENTS.md](base/AGENTS.md#gitflow-oficial--software-factory-v1).
 
