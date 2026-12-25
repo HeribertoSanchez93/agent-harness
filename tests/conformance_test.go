@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -25,6 +26,9 @@ const (
 
 	repoRoot = ".."
 	hooksDir = "stacks/react/.cursor/hooks"
+
+	tableCases = "cases.jsonl"
+	tableLeaks = "bypass.jsonl"
 )
 
 type hookCase struct {
@@ -63,13 +67,11 @@ func loadCases(t *testing.T, name string) []hookCase {
 			continue
 		}
 
-		var c hookCase
-		decoder := json.NewDecoder(strings.NewReader(text))
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&c); err != nil {
+		c, err := decodeCase(text)
+		if err != nil {
 			t.Fatalf("%s:%d: %v", name, line, err)
 		}
-		if err := validate(c, seen); err != nil {
+		if err := validate(c, name, seen); err != nil {
 			t.Fatalf("%s:%d: %v", name, line, err)
 		}
 		seen[c.ID] = true
@@ -84,7 +86,37 @@ func loadCases(t *testing.T, name string) []hookCase {
 	return cases
 }
 
-func validate(c hookCase, seen map[string]bool) error {
+// decodeCase parses one table line, which must hold exactly one JSON object.
+func decodeCase(text string) (hookCase, error) {
+	var c hookCase
+	decoder := json.NewDecoder(strings.NewReader(text))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&c); err != nil {
+		return hookCase{}, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return hookCase{}, fmt.Errorf("unexpected content after the JSON object")
+	}
+	return c, nil
+}
+
+// sharedIDs returns the ids of a that also appear in b, in the order of a.
+func sharedIDs(a, b []hookCase) []string {
+	inB := map[string]bool{}
+	for _, c := range b {
+		inB[c.ID] = true
+	}
+
+	var shared []string
+	for _, c := range a {
+		if inB[c.ID] {
+			shared = append(shared, c.ID)
+		}
+	}
+	return shared
+}
+
+func validate(c hookCase, table string, seen map[string]bool) error {
 	switch {
 	case c.ID == "":
 		return fmt.Errorf("missing id")
@@ -96,6 +128,21 @@ func validate(c hookCase, seen map[string]bool) error {
 		return fmt.Errorf("%s: expect must be %q or %q", c.ID, verdictAllow, verdictDeny)
 	case (c.Raw == nil) == (len(c.Input) == 0):
 		return fmt.Errorf("%s: set exactly one of input or raw", c.ID)
+	}
+
+	// A known leak is always an action that should be denied. Any other shape
+	// in either table would be read with the opposite meaning.
+	if table == tableLeaks {
+		switch {
+		case c.Expect != verdictDeny:
+			return fmt.Errorf("%s: known leaks must expect %q", c.ID, verdictDeny)
+		case c.Leak == "":
+			return fmt.Errorf("%s: missing leak description", c.ID)
+		}
+		return nil
+	}
+	if c.Leak != "" {
+		return fmt.Errorf("%s: leak is only valid in %s", c.ID, tableLeaks)
 	}
 	return nil
 }
@@ -128,7 +175,7 @@ func cursorVerdict(c hookCase) (string, error) {
 }
 
 func TestCases(t *testing.T) {
-	for _, c := range loadCases(t, "cases.jsonl") {
+	for _, c := range loadCases(t, tableCases) {
 		t.Run(c.ID, func(t *testing.T) {
 			t.Parallel()
 
@@ -144,13 +191,9 @@ func TestCases(t *testing.T) {
 }
 
 func TestKnownLeaks(t *testing.T) {
-	for _, c := range loadCases(t, "bypass.jsonl") {
+	for _, c := range loadCases(t, tableLeaks) {
 		t.Run(c.ID, func(t *testing.T) {
 			t.Parallel()
-
-			if c.Leak == "" {
-				t.Fatal("known leak without a leak description")
-			}
 
 			got, err := cursorVerdict(c)
 			if err != nil {

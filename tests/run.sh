@@ -13,4 +13,8 @@ done
 echo "== case tables (cases.jsonl, bypass.jsonl)"
 go test ./tests/ -count=1
 
+# A passing run prints only "ok", so list the leaks that are still open.
+echo "== known leaks still open (bypass.jsonl)"
+go test ./tests/ -count=1 -run '^TestKnownLeaks$' -v | sed -n 's/.*KNOWN LEAK: /  - /p' | sort
+
 bash tests/scenarios.sh

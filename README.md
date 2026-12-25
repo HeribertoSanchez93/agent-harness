@@ -243,7 +243,7 @@ bash tests/run.sh   # requiere bash, git, node y go
 
 ### Qué garantizan los hooks y qué no
 
-Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse; hoy son 10 (por ejemplo `git commit -n`, redirecciones sin espacios hacia `src/`, `yarn add`). La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
+Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse (por ejemplo `git commit -n`, redirecciones sin espacios hacia `src/`, `yarn add`), y `tests/run.sh` imprime en cada ejecución la lista de las que siguen abiertas. Cada fuga registrada debe esperar `deny`, y un mismo `id` no puede aparecer en las dos tablas. La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
 
 Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
 
