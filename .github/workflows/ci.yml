@@ -20,4 +20,4 @@ jobs:
 
       # The tests live in tests/ so they run the same way locally and here.
       - name: Run harness tests
-        run: ./tests/run.sh
+        run: bash tests/run.sh

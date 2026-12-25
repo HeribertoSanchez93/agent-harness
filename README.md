@@ -232,7 +232,7 @@ Ilustra la separación de capas de este repo: **hooks** frenan `useEffect` y byp
 Las pruebas viven en [`tests/`](tests/) y se ejecutan igual en local y en CI:
 
 ```bash
-./tests/run.sh   # requiere bash, git, node y go
+bash tests/run.sh   # requiere bash, git, node y go
 ```
 
 | Archivo | Qué comprueba |
@@ -247,7 +247,7 @@ Filtrar comandos de shell con expresiones regulares no es completo. Las fugas de
 
 Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `./tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
