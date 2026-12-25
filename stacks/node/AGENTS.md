@@ -6,7 +6,7 @@ Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a *
 
 Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`, o el bloqueo de `npm` / `npx` / `package-lock.json` vía `block-npm.sh`).
 
-El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible. El hook `block-npm.sh` cubre solo la política mecánica de cadena de suministro (`npm`, `npx`, `package-lock.json`).
+El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible. Los hooks `block-npm.sh` y `block-eslint-config-edit.sh` cubren solo políticas mecánicas: cadena de suministro (`npm`, `npx`, `package-lock.json`) y anti-pisado de la configuración de ESLint.
 
 ## Arquitectura y seguridad (revisión obligatoria)
 
@@ -53,6 +53,23 @@ El Reviewer y el agente deben comprobar en proyectos nuevos (y al migrar):
 - `minimumReleaseAge` (recomendado `1440`) en `pnpm-workspace.yaml`.
 
 Plantillas de referencia: `stacks/node/pnpm-workspace.yaml` y `stacks/node/.npmrc`.
+
+## Anti-pisado de la configuración de ESLint
+
+En proyectos Node la config del linter (`eslint.config.js|mjs|cjs|ts` y `.eslintrc*`) es zona protegida. Un agente **no** debe debilitarla, desactivarla ni pisarla para hacer pasar un check o romper reglas propias del servicio.
+
+### Hook determinista
+
+`.cursor/hooks/block-eslint-config-edit.sh` (fail-closed) se registra en `preToolUse` (`Write|Edit|StrReplace|MultiEdit`) y `beforeShellExecution`:
+
+- Deniega crear, editar, sobrescribir o borrar esos archivos (también por redirección o `rm`/`cp` en shell).
+- JSON vacío o malformado → **deny**.
+
+`apply-harness.sh` no pisa un `eslint.config.*` / `.eslintrc*` ya existente en el destino.
+
+## CI en `develop` y `main`
+
+Los workflows de CI del harness y la plantilla React disparan en `push` y `pull_request` sobre **`develop` y `main`** (Gitflow: `feature` → `develop` → Preview → `main`). En Node, lint, typecheck y tests del proyecto deben ejecutarse en esos mismos eventos cuando el repo tenga workflow.
 
 ## Validación de entradas
 

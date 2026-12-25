@@ -2,11 +2,9 @@ name: CI
 
 on:
   push:
-    branches:
-      - main
+    branches: [develop, main]
   pull_request:
-    branches:
-      - main
+    branches: [develop, main]
 
 jobs:
   build:
@@ -34,3 +32,23 @@ jobs:
 
       - name: Build
         run: pnpm run build
+
+      - name: Typecheck (si existe el script)
+        run: |
+          set -euo pipefail
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.typecheck ? 0 : 1)"; then
+            pnpm run typecheck
+          else
+            echo "Sin script typecheck; se omite."
+          fi
+
+      - name: Tests (si existen scripts test:api o test)
+        run: |
+          set -euo pipefail
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts['test:api'] ? 0 : 1)"; then
+            pnpm run test:api
+          elif node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test ? 0 : 1)"; then
+            CI=true pnpm run test
+          else
+            echo "Sin scripts test:api ni test; se omite."
+          fi

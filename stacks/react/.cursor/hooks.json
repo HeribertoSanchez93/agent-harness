@@ -7,6 +7,9 @@
       },
       {
         "command": "./.cursor/hooks/block-npm.sh"
+      },
+      {
+        "command": "./.cursor/hooks/block-eslint-config-edit.sh"
       }
     ],
     "preToolUse": [
@@ -16,6 +19,10 @@
       },
       {
         "command": "./.cursor/hooks/block-npm.sh",
+        "matcher": "Write|Edit|StrReplace|MultiEdit"
+      },
+      {
+        "command": "./.cursor/hooks/block-eslint-config-edit.sh",
         "matcher": "Write|Edit|StrReplace|MultiEdit"
       }
     ],

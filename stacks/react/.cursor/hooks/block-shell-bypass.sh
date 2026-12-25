@@ -99,16 +99,16 @@ if (/\bgit\s+config\b/i.test(c) && /core\.hooksPath/i.test(c)) {
 }
 
 const protectedSeg =
-  /(\.cursor\/|\.githooks\/|eslint\.config|\.github\/workflows\/)/i;
+  /(\.cursor\/|\.githooks\/|eslint\.config(?:\.[A-Za-z0-9]+)?|\.eslintrc(?:\.[A-Za-z0-9]+)?|\.github\/workflows\/)/i;
 const productSeg = /(^|[\s/'"])(src\/|app\/)/;
 const writeVerbs =
-  /(sed\s+-i|perl\s+-pi|perl\s+-i\b|tee\b|(^|[^\w])mv\b|(^|[^\w])rm\b|(^|[^\w])cp\b|(^|[^\w])chmod\b|python3?\s+-c\b|node\s+-e\b|cat\s+[^|>]*>|echo\s+[^|>]*>|\s>>\s|\s>\s)/;
+  /(sed\s+-i|perl\s+-pi|perl\s+-i\b|tee\b|(^|[^\w])mv\b|(^|[^\w])rm\b|(^|[^\w])cp\b|(^|[^\w])chmod\b|(^|[^\w])unlink\b|(^|[^\w])truncate\b|python3?\s+-c\b|node\s+-e\b|cat\s+[^|>]*>|echo\s+[^|>]*>|\s>>\s|\s>\s)/;
 
 if (writeVerbs.test(c) && protectedSeg.test(c)) {
   console.log(JSON.stringify({
     permission: 'deny',
-    user_message: 'Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config ni .github/workflows/ por shell.',
-    agent_message: 'Zonas de seguridad del harness: usa las herramientas de edición del agente, no redirecciones ni sed/tee por terminal.',
+    user_message: 'Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config.*, .eslintrc* ni .github/workflows/ por shell.',
+    agent_message: 'Zonas de seguridad del harness: no sobrescribas ni borres la config de ESLint ni otras zonas protegidas por redirecciones, sed, tee, rm o cp.',
   }));
   process.exit(0);
 }
@@ -177,21 +177,22 @@ if re.search(r"\bgit\s+config\b", c, re.I) and re.search(r"core\.hooksPath", c, 
     raise SystemExit(0)
 
 protected_seg = re.compile(
-    r"(\.cursor/|\.githooks/|eslint\.config|\.github/workflows/)",
+    r"(\.cursor/|\.githooks/|eslint\.config(?:\.[A-Za-z0-9]+)?|\.eslintrc(?:\.[A-Za-z0-9]+)?|\.github/workflows/)",
     re.I,
 )
 product_seg = re.compile(r"(^|[\s/'\"])(src/|app/)")
 write_verbs = re.compile(
     r"(sed\s+-i|perl\s+-pi|perl\s+-i\b|tee\b|(^|[^\w])mv\b|(^|[^\w])rm\b|"
-    r"(^|[^\w])cp\b|(^|[^\w])chmod\b|python3?\s+-c\b|node\s+-e\b|"
+    r"(^|[^\w])cp\b|(^|[^\w])chmod\b|(^|[^\w])unlink\b|(^|[^\w])truncate\b|"
+    r"python3?\s+-c\b|node\s+-e\b|"
     r"cat\s+[^|>]*>|echo\s+[^|>]*>|\s>>\s|\s>\s)"
 )
 
 if write_verbs.search(c) and protected_seg.search(c):
     print(json.dumps({
         "permission": "deny",
-        "user_message": "Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config ni .github/workflows/ por shell.",
-        "agent_message": "Zonas de seguridad del harness: usa las herramientas de edición del agente, no redirecciones ni sed/tee por terminal.",
+        "user_message": "Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config.*, .eslintrc* ni .github/workflows/ por shell.",
+        "agent_message": "Zonas de seguridad del harness: no sobrescribas ni borres la config de ESLint ni otras zonas protegidas por redirecciones, sed, tee, rm o cp.",
     }, ensure_ascii=False))
     raise SystemExit(0)
 

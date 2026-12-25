@@ -9,7 +9,7 @@ El harness distingue **dos capas** de enforcement:
 | Capa | Dónde vive | Qué hace | Ejemplo en el repo |
 |------|------------|----------|-------------------|
 | **Reglas de revisión del arnés (Reviewer)** | `AGENTS.md` del stack (+ fusión con `base/AGENTS.md`) | Obligan a aplicar **criterio semántico**: fail-closed sin tokens fallback, rate limits en admin, `.gitignore` de `.env`, `pnpm-lock.yaml`, `packageManager` fijado a pnpm, `onlyBuiltDependencies` auditado y `minimumReleaseAge`. El agente y el revisor las comprueban al implementar o al revisar PRs. | Secciones *Arquitectura y seguridad* y *Cadena de suministro* (Reviewer) en `stacks/node/AGENTS.md` |
-| **Hooks deterministas de sintaxis** | `.cursor/hooks.json` + scripts en `.cursor/hooks/` | Bloquean **patrones mecánicos** antes o después de escribir (JSON malformado → deny, literales prohibidos en rutas concretas). | `stacks/react/`: ban de `useEffect` en `src/`/`app/` vía `block-use-effect.sh`. `stacks/node/`: ban de `npm` / `npx` / `package-lock.json` vía `block-npm.sh` |
+| **Hooks deterministas de sintaxis** | `.cursor/hooks.json` + scripts en `.cursor/hooks/` | Bloquean **patrones mecánicos** antes o después de escribir (JSON malformado → deny, literales prohibidos en rutas concretas). | `stacks/react/`: ban de `useEffect` en `src/`/`app/` vía `block-use-effect.sh`. `stacks/node/`: ban de `npm` / `npx` / `package-lock.json` vía `block-npm.sh` y anti-pisado de ESLint vía `block-eslint-config-edit.sh` |
 
 **Importante:** las reglas de seguridad de arquitectura (fail-closed en auth/admin, rate limit, `.env` fuera de Git) son del primer tipo (**revisión / Reviewer**). No se confunden con un hook como el ban de `useEffect` o `block-npm.sh`: un hook puede denegar una cadena concreta; las reglas de revisión exigen que el diseño del handler (variables de entorno, límites, secretos) sea correcto aunque el diff sea sintácticamente válido.
 
@@ -53,7 +53,7 @@ Detalle completo en [`AGENTS.md`](./AGENTS.md).
 
 ## Hooks y linters planificados (deterministas)
 
-Además de `block-npm.sh`, cuando se implementen otros hooks vivirán en `.cursor/hooks.json` y scripts bajo `.cursor/hooks/`:
+Además de `block-npm.sh` y `block-eslint-config-edit.sh` (fail-closed: no editar ni pisar `eslint.config.*` / `.eslintrc*`), cuando se implementen otros hooks vivirán en `.cursor/hooks.json` y scripts bajo `.cursor/hooks/`:
 
 | Idea | Objetivo |
 |------|----------|
@@ -69,10 +69,10 @@ Aplica el stack con:
 ./scripts/apply-harness.sh node <proyecto>
 ```
 
-para fusionar `AGENTS.md` y registrar `block-npm.sh`. En proyectos fullstack:
+para fusionar `AGENTS.md` y registrar `block-npm.sh` y `block-eslint-config-edit.sh`. En proyectos fullstack:
 
 ```bash
 ./scripts/apply-harness.sh react node postgres <proyecto>
 ```
 
-La fusión de `.cursor/hooks.json` conserva los hooks de React y añade `block-npm.sh` sin duplicados.
+La fusión de `.cursor/hooks.json` conserva los hooks de React y añade `block-npm.sh` y `block-eslint-config-edit.sh` sin duplicados.
