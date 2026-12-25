@@ -18,7 +18,22 @@ Elige el modelo y el esfuerzo de razonamiento según el riesgo y la complejidad 
 | **1 — Análisis / arquitectura muy compleja** | Diseño de sistemas, migraciones grandes, decisiones irreversibles, múltiples dominios | `grok-4.7` con `reasoning_effort: "high"`. Usa `xhigh` **solo** si el usuario lo pide explícitamente. |
 | **2 — Código sensible** | Concurrencia, N+1, memoria, seguridad, auth, logging, permisos, datos críticos | `grok-4.7` con `reasoning_effort: "medium"` o `"high"`, o `grok-4.6` con `effort: "high"`. |
 | **3 — Boilerplate y producto habitual** | CRUD, controladores, UI estándar, landings, formularios simples | `grok-4.7` con `reasoning_effort: "low"`, `grok-4.6` en `"low"`/`"medium"`, o `composer-2.5`. |
-| **4 — Documentación y tareas triviales** | Typos, comentarios, README, renombrados mecánicos | `grok-4.5` con `effort: "low"`, o `claude-haiku-5-5` / `gemini-3.8-flash` en `"low"`. |
+| **4 — Documentación y tareas triviales** | Typos, comentarios, README, renombrados mecánicos | `grok-4.5` con `effort: "low"`, `composer-2.5`, o `claude-haiku-5-5` / `gemini-3.8-flash` en `"low"`. |
+
+## Orquestación V1 — 1 Cloud Agent secuencial
+
+En **Software Factory V1**, por defecto **un solo** Cloud Agent ejecuta el MVP completo de forma **secuencial**. Ese agente **no** debe lanzar subagentes en paralelo por dentro; el paralelismo (como máximo 3 frentes, o 4 con confirmación) lo abre el **Orquestador** como ejecuciones separadas cuando los frentes son independientes.
+
+Pasadas internas obligatorias antes de dar por cerrada la entrega:
+
+1. **Implementación** — respetar hooks fail-closed del stack y estas reglas.
+2. **Tester** — `lint`, `build`, `typecheck` y tests con **0 errores** (ver puerta de entrega abajo).
+3. **Reviewer** — auditoría semántica de `AGENTS.md` (seguridad fail-closed, rate limits, secretos, paginación, etc.).
+
+### Gates humanos
+
+- **Gate 1 (antes de ejecutar):** el humano aprueba **alcance** y **Tier** de modelo; no amplíes el diff fuera de lo acordado.
+- **Gate 2 (antes de merge):** el humano es quien **mergea** los PRs (`develop` y luego `main`). Los agentes corrigen CI y proponen cambios, pero no mergean. La defensa técnica usa hooks Cursor (`preToolUse`, `beforeShellExecution`, bloqueo de `--no-verify`), `.githooks/` y CI del repo — sin depender de GitHub Rulesets de pago.
 
 ## Tope de subagentes y pasadas
 
@@ -59,8 +74,8 @@ Reglas de ramas y promoción para proyectos de la fábrica. Aplícalas en todo r
 
 1. **Rama de trabajo → `develop`:** abre un PR hacia `develop`. Debe pasar lint, build, typecheck, tests y la auditoría del Reviewer antes del merge.
 2. **Merge a `develop`:** Vercel genera un **Preview Deployment** automático de `develop`.
-3. **Gate de validación:** el usuario (o QA designado) prueba manualmente en el Preview de `develop` antes de tocar producción.
-4. **`develop` → `main`:** abre un PR de promoción de `develop` a `main`. Tras el merge, Vercel despliega a **producción**.
+3. **Gate de validación (preview):** el usuario (o QA designado) prueba manualmente en el Preview de `develop` antes de tocar producción (complementa **Gate 2**, no lo sustituye).
+4. **`develop` → `main`:** abre un PR de promoción de `develop` a `main`. Tras el merge humano (**Gate 2**), Vercel despliega a **producción**.
 
 Los agentes **no** deben mergear a `main` ni saltarse el Preview de `develop` salvo instrucción explícita del usuario para un hotfix crítico.
 
