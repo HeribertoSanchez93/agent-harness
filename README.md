@@ -2,7 +2,7 @@
 
 **agent-harness** es la fuente única de **reglas** y **hooks deterministas** que se aplican por tecnología (*stack*) a proyectos nuevos o existentes. El objetivo es que agentes de IA (Cloud Agents, Cursor, etc.) y humanos compartan las mismas cercas: lo que no debe entrar al repositorio se bloquea de forma **mecánica** cuando es sintácticamente detectable; lo que exige criterio de diseño se audita como **reglas de Reviewer** en `AGENTS.md`.
 
-Documentación por stack: [react](stacks/react/README.md) · [node](stacks/node/README.md) · [postgres](stacks/postgres/README.md) · [java](stacks/java/README.md). Reglas universales: [base/AGENTS.md](base/AGENTS.md).
+Reglas universales: [base/AGENTS.md](base/AGENTS.md). Las **decisiones de ingeniería por tecnología** viven en cada stack (tabla siguiente), no en este índice.
 
 ## Cómo se orquesta Software Factory V1
 
@@ -136,106 +136,35 @@ agent-harness/
 ├── base/
 │   └── AGENTS.md
 ├── stacks/
-│   ├── react/          # hooks deterministas: useEffect, shell bypass, anti-npm, anti-pisado ESLint, ESLint, pnpm
-│   ├── node/           # hooks anti-npm + anti-pisado ESLint + AGENTS.md (Reviewer seguridad)
-│   ├── postgres/       # AGENTS.md; hooks reservados (.cursor/hooks/.gitkeep)
-│   ├── python/         # roadmap (README)
-│   └── java/           # roadmap (README; regla findAll documentada)
+│   ├── react/
+│   ├── node/
+│   ├── postgres/
+│   ├── python/
+│   └── java/
 ├── .github/workflows/ci.yml
 └── scripts/
     └── apply-harness.sh
 ```
 
-Hooks y plantillas concretas por stack:
+---
 
-| Stack | `.cursor/hooks.json` | Scripts en `.cursor/hooks/` | Otros artefactos |
-|-------|----------------------|----------------------------|------------------|
-| **react** | Sí | `block-shell-bypass.sh`, `block-use-effect.sh`, `block-npm.sh`, `block-eslint-config-edit.sh`, `post-edit-lint.sh` | `eslint.config.js`, `.githooks/`, `.github/workflows/ci.yml` (push/PR en `develop` y `main`), `pnpm-workspace.yaml`, `.npmrc` |
-| **node** | Sí | `block-npm.sh`, `block-eslint-config-edit.sh` | `pnpm-workspace.yaml`, `.npmrc` |
-| **postgres** | No (reservado) | `.gitkeep` | `AGENTS.md` |
-| **python** | No | — | `README.md` |
-| **java** | No | — | `README.md` |
+## Stacks — índice de documentación
+
+Cada fila enlaza al **README del stack** (decisiones de ingeniería, hooks y roadmap) y a su **`AGENTS.md`** cuando existe.
+
+| Stack | Qué cubre (resumen) | Hooks activos hoy | Documentación |
+|-------|---------------------|-------------------|---------------|
+| **react** | UI sin `useEffect`/`useLayoutEffect`, **pnpm**, anti-bypass shell, anti-pisado ESLint, lint post-edición, CI en `develop`+`main` | `block-use-effect.sh`, `block-shell-bypass.sh`, `block-npm.sh`, `block-eslint-config-edit.sh`, `post-edit-lint.sh` + `.githooks/` | [README](stacks/react/README.md) · [AGENTS.md](stacks/react/AGENTS.md) |
+| **node** | APIs Node/TS: **pnpm**, anti-pisado ESLint; seguridad fail-closed, rate limit y secretos en capa **Reviewer** | `block-npm.sh`, `block-eslint-config-edit.sh` | [README](stacks/node/README.md) · [AGENTS.md](stacks/node/AGENTS.md) |
+| **postgres** | SQL parametrizado, `LIMIT`, migraciones idempotentes, N+1, pooling serverless (Reviewer); hooks en roadmap | Reservado (`.cursor/hooks/.gitkeep`) | [README](stacks/postgres/README.md) · [AGENTS.md](stacks/postgres/AGENTS.md) |
+| **java** | Prohibición de `findAll()` sin args; paginación en SGBD y keyset; hooks/AGENTS en roadmap | Ninguno (solo docs) | [README](stacks/java/README.md) |
+| **python** | Roadmap Ruff, mypy y hooks `preToolUse` | Ninguno (solo docs) | [README](stacks/python/README.md) |
+
+Referencia de eventos Cursor (`beforeShellExecution`, `preToolUse`, `postToolUse`) y scripts por stack: [stacks/react/README.md#hooks-de-cursor](stacks/react/README.md#hooks-de-cursor).
 
 ---
 
-## Decisiones de ingeniería por tecnología
-
-### React (`stacks/react/`)
-
-**Problema:** `useEffect` y `useLayoutEffect` en UI de producto suelen esconder estado derivado mal modelado, efectos en cascada, condiciones de carrera con datos async y código difícil de razonar en revisión.
-
-**Política:** prohibidos en `src/` y `app/` (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`). Patrones preferidos: valores derivados en render, handlers (`onClick`, `onSubmit`), datos vía librerías declarativas o APIs del framework (loaders, Server Components), CSS en lugar de sincronizar DOM con efectos.
-
-**Capas deterministas (defensa en profundidad):**
-
-1. **`preToolUse` — `block-use-effect.sh`:** deniega Write/Edit/StrReplace que introduzcan efectos en rutas de producto; protege también zonas del harness (`.cursor/`, `eslint.config.js`, workflows).
-2. **`beforeShellExecution` — `block-shell-bypass.sh`:** impide editar `src/`/`app/` por `sed`, redirecciones, `tee`, etc., bloquea sobrescribir o borrar `eslint.config.*` / `.eslintrc*` por shell, y bloquea `git --no-verify` / cambiar `core.hooksPath`.
-3. **`preToolUse` + `beforeShellExecution` — `block-npm.sh`:** ver cadena de suministro más abajo.
-4. **`preToolUse` + `beforeShellExecution` — `block-eslint-config-edit.sh`:** ver anti-pisado de ESLint más abajo.
-5. **`postToolUse` — `post-edit-lint.sh`:** ESLint puntual (o contexto útil sin `node_modules`).
-6. **`eslint.config.js`:** `no-restricted-imports` y `no-restricted-syntax` alineados con el hook.
-7. **`.githooks/pre-commit` / `pre-push`:** `pnpm run lint` y `pnpm run build`.
-8. **CI** (`.github/workflows/ci.yml`): dispara en `push` y `pull_request` sobre `develop` y `main`; ver más abajo.
-
-Detalle: [stacks/react/AGENTS.md](stacks/react/AGENTS.md), [stacks/react/README.md](stacks/react/README.md).
-
-### Node y React — cadena de suministro (`stacks/node/`, `stacks/react/`)
-
-**Riesgo:** `npm`/`npx` facilitan ejecución de scripts de lifecycle en dependencias transitivas (incidentes de supply-chain), lockfiles heterogéneos (`package-lock.json` vs `pnpm-lock.yaml`) y installs sin política de “edad” de paquetes.
-
-**Política determinista:** `block-npm.sh` (fail-closed) en `beforeShellExecution` y `preToolUse`:
-
-- Deniega invocaciones reales de `npm` y `npx` (incl. rutas absolutas, pipelines `&&` / `|`, subshells).
-- Deniega crear o editar `package-lock.json`.
-- JSON vacío/malformado o ausencia de `node`/`python3` → **deny** (nunca allow por defecto en esta política).
-- Permite `pnpm`, `pnpm dlx`, `pnpm run`.
-
-**Estandarización pnpm v10+** (plantillas copiadas si el destino no las tiene):
-
-- [`stacks/react/pnpm-workspace.yaml`](stacks/react/pnpm-workspace.yaml) / [`stacks/node/pnpm-workspace.yaml`](stacks/node/pnpm-workspace.yaml): `minimumReleaseAge: 1440` (24 h antes de instalar una versión nueva), `onlyBuiltDependencies: []` (lifecycle de dependencias bloqueado hasta auditoría explícita), `strictDepBuilds`, `ignoreScripts: true` en install.
-- [`.npmrc`](stacks/react/.npmrc) del stack: refuerzo de política de scripts y engines.
-
-**Regla Reviewer** (no hook): verificar `pnpm-lock.yaml`, `"packageManager": "pnpm@…"` en `package.json`, lista `onlyBuiltDependencies` revisada y `minimumReleaseAge` en proyectos nuevos o migrados.
-
-### Node — seguridad en capa Reviewer (`stacks/node/`)
-
-Estas políticas viven en [stacks/node/AGENTS.md](stacks/node/AGENTS.md) y se validan en **implementación + Gate 2 (PR)**, no con un grep universal (evita falsos positivos y captura diseño del handler):
-
-| Tema | Qué exige el Reviewer |
-|------|------------------------|
-| **Auth fail-closed** | Sin contraseñas, PINs ni tokens por defecto en producción (`?? 'dev'`, `|| 'changeme'`). Rutas admin/autenticadas deben responder **503/401** si falta secreto válido, sin “modo abierto”. |
-| **Rate limiting** | No solo en `POST` públicos: también en rutas **autenticadas/admin** (`GET`, `PATCH`, …). Exceso → **429** + **`Retry-After`** cuando aplique. |
-| **Secretos y `.env`** | Cero secretos reales en Git; `.gitignore` de `.env` / `.env.*`; solo `.env.example` con placeholders vacíos; secretos en Vercel u otro vault. |
-| **Comparación de tokens** | `crypto.timingSafeEqual` (u equivalente) en secretos; timeouts en `fetch` saliente; validación de esquema antes de negocio. |
-
-El hook `block-npm.sh` cubre **solo** la parte mecánica npm/npx/lockfile. Más contexto: [stacks/node/README.md](stacks/node/README.md).
-
-### React y Node — anti-pisado de configuración ESLint (`stacks/react/`, `stacks/node/`)
-
-**Problema:** un agente o un script puede debilitar, desactivar o **pisar** las reglas del linter del proyecto para “hacer pasar” el check, o romper un `eslint.config.*` / `.eslintrc*` personalizado. Eso se detectó al sincronizar **Bruma & Pétalo**: `apply-harness.sh` copiaba `eslint.config.js` a ciegas y las herramientas de edición podían reescribir la config del linter.
-
-**Política determinista:** `block-eslint-config-edit.sh` (fail-closed) en `preToolUse` (`Write|Edit|StrReplace|MultiEdit`) y `beforeShellExecution`, en **ambos** stacks:
-
-- Deniega crear, editar, sobrescribir o borrar `eslint.config.js`, `eslint.config.mjs`, `eslint.config.cjs`, `eslint.config.ts`, `.eslintrc`, `.eslintrc.js`, `.eslintrc.cjs`, `.eslintrc.json`, `.eslintrc.yml` y `.eslintrc.yaml`.
-- JSON vacío o malformado, o ausencia de `node`/`python3` → **deny**.
-- En React, `block-shell-bypass.sh` refuerza el mismo cierre: no se puede pisar ni borrar esa config vía `sed`, redirecciones, `tee`, `rm`, `cp`, etc.
-- `apply-harness.sh` **conserva** un `eslint.config.*` / `.eslintrc*` ya presente en el destino y muestra un aviso; solo copia la plantilla del stack si el repo aún no tiene config. `--force-eslint-config` fuerza la copia cuando el equipo lo pide de forma explícita.
-
-Así el linter sigue siendo la cerca del proyecto (prohibición de `useEffect` en React, reglas propias en Node) y no un archivo que el agente pueda vaciar para obtener un lint en verde.
-
-### CI/CD — disparo en `develop` y `main`
-
-**Problema:** si el workflow de CI solo corre en `main`, los PRs de features que entran a `develop` (Gitflow oficial: `feature` → `develop` → Preview → `main`) pueden fusionarse **sin** lint/build en la rama de integración.
-
-**Política:** las plantillas de GitHub Actions del harness (`.github/workflows/ci.yml` y `stacks/react/.github/workflows/ci.yml`) disparan en `push` y `pull_request` sobre **`develop` y `main`** (`branches: [develop, main]`). El workflow de React mantiene **pnpm** obligatorio (`pnpm/action-setup`, `pnpm install --frozen-lockfile`, `pnpm run lint`, `pnpm run build`) y ejecuta `typecheck`, `test:api` o `test` solo si el `package.json` los define.
-
-### Java — paginación en base de datos (`stacks/java/`)
-
-**Estado actual:** solo documentación y roadmap; no hay hooks ni `AGENTS.md` en el stack. La regla acordada está en [stacks/java/README.md](stacks/java/README.md).
-
-**Idea de diseño:** prohibir `findAll()` sin argumentos (carga tabla completa en heap); exigir paginación en el SGBD (`Pageable`, `LIMIT`/`OFFSET`) y, para escalar, **keyset pagination** con **índices** acordes al orden/filtro de la consulta.
-
-### Fusión multi-stack — `scripts/apply-harness.sh`
+## Fusión multi-stack — `scripts/apply-harness.sh`
 
 Un solo comando aplica varios stacks y deja un proyecto coherente:
 
@@ -256,30 +185,6 @@ Un solo comando aplica varios stacks y deja un proyecto coherente:
 
 Así `react node` conserva `block-use-effect.sh` y `block-shell-bypass.sh` **y** registra `block-npm.sh` y `block-eslint-config-edit.sh` una sola vez por evento. Si el destino no es Git, el script indica cómo fijar `core.hooksPath` después.
 
-### Tabla de estado honesta
-
-| Stack | Hooks deterministas activos hoy | Documentación / Reviewer |
-|-------|--------------------------------|---------------------------|
-| **react** | `useEffect`, bypass shell, anti-npm, anti-pisado ESLint, ESLint post-edición, git hooks, CI plantilla (`develop` + `main`) | `AGENTS.md`, README |
-| **node** | anti-npm (`block-npm.sh`), anti-pisado ESLint (`block-eslint-config-edit.sh`) | `AGENTS.md` (seguridad, validación, TS), README |
-| **postgres** | Reservado (`.cursor/hooks/.gitkeep`) | `AGENTS.md` (SQL parametrizado, `LIMIT`, migraciones, serverless) |
-| **python** | Roadmap | `README.md` |
-| **java** | Roadmap | `README.md` (`findAll`, paginación keyset) |
-
----
-
-## Hooks de Cursor (referencia)
-
-| Evento | Scripts típicos (stack react; node añade anti-npm) |
-|--------|-----------------------------------------------------|
-| **beforeShellExecution** | `block-shell-bypass.sh`, `block-npm.sh`, `block-eslint-config-edit.sh` |
-| **preToolUse** | `block-use-effect.sh`, `block-npm.sh`, `block-eslint-config-edit.sh` (matcher Write\|Edit\|StrReplace\|MultiEdit) |
-| **postToolUse** | `post-edit-lint.sh` (mismo matcher) |
-
-Política **fail-closed** en rutas sensibles: entrada JSON inválida o entorno sin `node`/`python3` donde el script lo exige → `permission: deny`.
-
-Puerta de entrega del proyecto destino: hooks sin denegaciones pendientes + lint/build (+ typecheck/tests según stack) en **0 errores**; ver [base/AGENTS.md](base/AGENTS.md#puerta-obligatoria-de-entrega).
-
 ---
 
 ## Guía rápida — adoptar el harness
@@ -295,6 +200,8 @@ Desde la raíz de **este** repositorio:
 ```
 
 Tras aplicar: instalar dependencias con **pnpm**, definir scripts `lint`/`build`/`typecheck` si faltan, y revisar el `AGENTS.md` generado. Si el destino es Git, el script configura `git config core.hooksPath .githooks`.
+
+Puerta de entrega del proyecto destino: hooks sin denegaciones pendientes + lint/build (+ typecheck/tests según stack) en **0 errores**; ver [base/AGENTS.md](base/AGENTS.md#puerta-obligatoria-de-entrega).
 
 ---
 
@@ -316,18 +223,14 @@ Ilustra la separación de capas de este repo: **hooks** frenan `useEffect` y byp
 
 ## CI/CD de agent-harness
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) en `push` y `pull_request` sobre **`develop` y `main`**:
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) valida este repositorio en `push` y `pull_request` sobre **`develop` y `main`**: `bash -n` en scripts, pruebas de hooks y escenarios de `apply-harness.sh` (fusión de `hooks.json`, conservación de `eslint.config.js` existente, `core.hooksPath`).
 
-- `bash -n` en todos los `.sh` y `.githooks/`.
-- Pruebas de `block-use-effect.sh`, `block-shell-bypass.sh`, `block-npm.sh`, `block-eslint-config-edit.sh`, `post-edit-lint.sh`.
-- `apply-harness.sh` sobre repos temporales (`react` solo; `node` solo; `react node postgres`) comprobando fusión de `hooks.json`, `core.hooksPath` y **conservación** de un `eslint.config.js` ya existente.
-
-Los proyectos que reciben el stack React copian [`stacks/react/.github/workflows/ci.yml`](stacks/react/.github/workflows/ci.yml) (`pnpm install --frozen-lockfile`, lint, build; `typecheck` / `test:api` / `test` si existen) con el mismo disparo en `develop` y `main`.
+Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
 ---
 
 ## Contribuir
 
 - Reglas **universales** → solo [base/AGENTS.md](base/AGENTS.md).
-- Reglas y hooks **por tecnología** → `stacks/<stack>/` (hooks deterministas + `AGENTS.md`).
-- Nuevos hooks: mantener fail-closed, añadir pruebas en CI del harness, documentar en el README del stack y aquí si cambia el mapa global.
+- Reglas y hooks **por tecnología** → `stacks/<stack>/` (README + hooks deterministas + `AGENTS.md`).
+- Nuevos hooks: mantener fail-closed, añadir pruebas en CI del harness, documentar en el **README del stack** y actualizar la [tabla de índice](#stacks--índice-de-documentación) si cambia el mapa global.
