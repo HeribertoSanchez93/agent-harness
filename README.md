@@ -142,7 +142,7 @@ Los proyectos React a los que aplicas el stack reciben la plantilla `stacks/reac
 | Stack | Estado |
 |-------|--------|
 | **react** | Sin `useEffect` en `src/`/`app/`, hooks Cursor (shell + tools), ESLint, pre-commit/pre-push |
-| **node** | Backend Node/TS y serverless: `AGENTS.md` (validación, secretos, timeouts); hooks reservados |
+| **node** | Backend Node/TS: `AGENTS.md` con **reglas de revisión** de seguridad (fail-closed, rate limit admin, `.env` fuera de Git); hooks reservados |
 | **postgres** | SQL parametrizado, límites y migraciones: `AGENTS.md`; hooks reservados |
 | **python** | Reservado (Ruff, mypy) |
 | **java** | Reservado (Checkstyle, SpotBugs); documentada regla futura `findAll()` sin args |

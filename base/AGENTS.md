@@ -2,6 +2,13 @@
 
 Estas reglas aplican a **todo** proyecto que use agent-harness, independientemente del stack. El stack activo añade reglas y herramientas adicionales en su propio `AGENTS.md`.
 
+## Dos capas: hooks deterministas y reglas de revisión (Reviewer)
+
+- **Hooks deterministas** (p. ej. `preToolUse` en `stacks/react/`): bloquean patrones de **sintaxis** concretos antes de persistir cambios (como prohibir `useEffect` en `src/`). El fallo es mecánico y automático.
+- **Reglas de revisión del arnés** (secciones en `AGENTS.md` del stack, como seguridad en `stacks/node/`): exigen **semántica y contexto** (fail-closed sin tokens fallback, rate limits en admin, secretos solo en el proveedor). Las aplica el agente en implementación y el revisor en PR; no son sustituibles por un único grep sin falsos positivos.
+
+Ambas capas cuentan para la puerta de entrega; no confundas una regla documental de arquitectura con un hook de sintaxis ya cableado en `.cursor/hooks.json`.
+
 ## Matriz de modelos (4 niveles — ahorro de tokens en Cloud Agents)
 
 Elige el modelo y el esfuerzo de razonamiento según el riesgo y la complejidad de la tarea. No uses el modelo más caro por defecto.
