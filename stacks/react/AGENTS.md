@@ -13,9 +13,11 @@ En archivos bajo `src/` con extensión `.ts`, `.tsx`, `.js` o `.jsx`:
 
 1. **preToolUse** (`.cursor/hooks/block-use-effect.sh`): bloquea la escritura antes de que el agente persista código prohibido.
 2. **preToolUse** (`.cursor/hooks/block-npm.sh`): bloquea la creación o edición de `package-lock.json`.
-3. **postToolUse** (`.cursor/hooks/post-edit-lint.sh`): ejecuta ESLint sobre el archivo editado y devuelve contexto si falla.
-4. **ESLint** (`eslint.config.js` en la raíz del proyecto): falla en CI y local con las mismas reglas.
-5. **pre-commit** (`.githooks/pre-commit`): ejecuta `pnpm run lint` y rechaza el commit si hay errores.
+3. **preToolUse** + **beforeShellExecution** (`.cursor/hooks/block-eslint-config-edit.sh`): bloquea crear, editar, sobrescribir o borrar `eslint.config.*` y `.eslintrc*` (fail-closed).
+4. **postToolUse** (`.cursor/hooks/post-edit-lint.sh`): ejecuta ESLint sobre el archivo editado y devuelve contexto si falla.
+5. **ESLint** (`eslint.config.js` en la raíz del proyecto): falla en CI y local con las mismas reglas.
+6. **pre-commit** (`.githooks/pre-commit`): ejecuta `pnpm run lint` y rechaza el commit si hay errores.
+7. **CI** (`.github/workflows/ci.yml`): `pnpm run lint` y `pnpm run build` en PRs y pushes a **`develop` y `main`**.
 
 No entregues trabajo en React sin que las capas sean coherentes (0 errores de lint y build).
 
@@ -61,6 +63,24 @@ Si el proyecto aún no define estos scripts, créalos o documenta la excepción 
 - Sincronización con URL o servidor: patrones declarativos del framework (loaders, Server Components, etc.) según la versión de React del proyecto.
 - Estilos y layout: CSS, variables CSS, clases condicionales en render.
 
+## Anti-pisado de la configuración de ESLint
+
+La config del linter es zona protegida. Un agente **no** debe debilitar, desactivar ni reescribir `eslint.config.js` / `eslint.config.mjs` / `eslint.config.cjs` / `eslint.config.ts` ni `.eslintrc*` para hacer pasar un check o sustituir reglas propias del proyecto.
+
+### Hook determinista
+
+`.cursor/hooks/block-eslint-config-edit.sh` (fail-closed) se registra en `preToolUse` (`Write|Edit|StrReplace|MultiEdit`) y `beforeShellExecution`:
+
+- Deniega escritura o edición de esos archivos.
+- JSON vacío o malformado → **deny**.
+- `block-shell-bypass.sh` impide además sobrescribirlos o borrarlos por shell (`sed`, redirecciones, `tee`, `rm`, `cp`).
+
+`apply-harness.sh` conserva un `eslint.config.*` / `.eslintrc*` ya presente en el destino (aviso en consola). Solo copia la plantilla del stack si no hay config; `--force-eslint-config` fuerza la copia.
+
 ## ESLint
 
-La configuración flat vive en `eslint.config.js` (copiada desde este stack). No debilitar estas reglas en `src/` sin aprobación explícita del equipo.
+La configuración flat vive en `eslint.config.js` (copiada desde este stack solo si el proyecto aún no tiene config de ESLint). No debilitar estas reglas en `src/` sin aprobación explícita del equipo.
+
+## CI en `develop` y `main`
+
+El workflow copiado desde este stack dispara en `push` y `pull_request` sobre **`develop` y `main`**, alineado con el Gitflow (`feature` → `develop` → Preview → `main`). Así los PRs de features hacia `develop` también pasan lint y build con **pnpm** antes del Preview.

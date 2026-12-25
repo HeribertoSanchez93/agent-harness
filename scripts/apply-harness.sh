@@ -1,17 +1,46 @@
 #!/usr/bin/env bash
-# Uso: ./scripts/apply-harness.sh <stack> [<stack> ...] <ruta-proyecto>
+# Uso: ./scripts/apply-harness.sh [--force-eslint-config] <stack> [<stack> ...] <ruta-proyecto>
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 HARNESS_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 usage() {
-  echo "Uso: $0 <stack> [<stack> ...] <ruta-proyecto>" >&2
+  echo "Uso: $0 [--force-eslint-config] <stack> [<stack> ...] <ruta-proyecto>" >&2
   echo "Ejemplo: $0 react ../mi-frontend" >&2
   echo "Ejemplo: $0 react node postgres ../mi-fullstack" >&2
+  echo "  --force-eslint-config  sobrescribe eslint.config.* existente con la plantilla del stack" >&2
   exit 1
 }
 
+FORCE_ESLINT_CONFIG=0
+POSITIONAL=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --force-eslint-config)
+      FORCE_ESLINT_CONFIG=1
+      shift
+      ;;
+    -h|--help)
+      usage
+      ;;
+    --)
+      shift
+      POSITIONAL+=("$@")
+      break
+      ;;
+    -*)
+      echo "Error: opción desconocida: $1" >&2
+      usage
+      ;;
+    *)
+      POSITIONAL+=("$1")
+      shift
+      ;;
+  esac
+done
+
+set -- "${POSITIONAL[@]}"
 [[ $# -ge 2 ]] || usage
 
 TARGET_RAW="${@: -1}"
@@ -52,6 +81,56 @@ copy_if_missing() {
     cp "$src" "$dest"
     echo "  $label"
   fi
+}
+
+# Devuelve 0 si el destino ya tiene alguna config de ESLint (flat o legacy).
+target_has_eslint_config() {
+  local f
+  shopt -s nullglob
+  for f in \
+    "$TARGET"/eslint.config.js \
+    "$TARGET"/eslint.config.mjs \
+    "$TARGET"/eslint.config.cjs \
+    "$TARGET"/eslint.config.ts \
+    "$TARGET"/.eslintrc \
+    "$TARGET"/.eslintrc.js \
+    "$TARGET"/.eslintrc.cjs \
+    "$TARGET"/.eslintrc.json \
+    "$TARGET"/.eslintrc.yml \
+    "$TARGET"/.eslintrc.yaml
+  do
+    if [[ -f "$f" ]]; then
+      shopt -u nullglob
+      return 0
+    fi
+  done
+  shopt -u nullglob
+  return 1
+}
+
+existing_eslint_config_path() {
+  local f
+  shopt -s nullglob
+  for f in \
+    "$TARGET"/eslint.config.js \
+    "$TARGET"/eslint.config.mjs \
+    "$TARGET"/eslint.config.cjs \
+    "$TARGET"/eslint.config.ts \
+    "$TARGET"/.eslintrc \
+    "$TARGET"/.eslintrc.js \
+    "$TARGET"/.eslintrc.cjs \
+    "$TARGET"/.eslintrc.json \
+    "$TARGET"/.eslintrc.yml \
+    "$TARGET"/.eslintrc.yaml
+  do
+    if [[ -f "$f" ]]; then
+      shopt -u nullglob
+      printf '%s\n' "$f"
+      return 0
+    fi
+  done
+  shopt -u nullglob
+  return 1
 }
 
 merge_hooks_json() {
@@ -157,10 +236,20 @@ apply_stack_artifacts() {
   local STACK="$1"
   local STACK_DIR="$HARNESS_ROOT/stacks/$STACK"
 
-  # eslint.config.js (React u otros stacks que lo incluyan)
+  # eslint.config.js (React u otros stacks que lo incluyan).
+  # No pisar una config existente del proyecto salvo --force-eslint-config.
   if [[ -f "$STACK_DIR/eslint.config.js" ]]; then
-    cp "$STACK_DIR/eslint.config.js" "$TARGET/eslint.config.js"
-    echo "  [$STACK] Copiado eslint.config.js"
+    if target_has_eslint_config && [[ "$FORCE_ESLINT_CONFIG" -ne 1 ]]; then
+      local kept
+      kept="$(existing_eslint_config_path || true)"
+      echo "  [$STACK] Aviso: se conservó la configuración ESLint existente (${kept#$TARGET/}); no se sobrescribió con la plantilla del stack. Usa --force-eslint-config para forzar la copia."
+    else
+      if target_has_eslint_config && [[ "$FORCE_ESLINT_CONFIG" -eq 1 ]]; then
+        echo "  [$STACK] --force-eslint-config: se sobrescribe la config ESLint existente con la plantilla del stack"
+      fi
+      cp "$STACK_DIR/eslint.config.js" "$TARGET/eslint.config.js"
+      echo "  [$STACK] Copiado eslint.config.js"
+    fi
   fi
 
   # scripts de hooks (aunque el stack aún no tenga hooks.json)
@@ -267,3 +356,4 @@ if [[ ! -d "$TARGET/.git" ]]; then
 fi
 echo "Revisa que el proyecto tenga los scripts de cada stack (p. ej. pnpm run lint / pnpm run build en React)."
 echo "En Node y React usa pnpm (v10+); npm, npx y package-lock.json están prohibidos."
+echo "Si el destino ya tenía eslint.config.* o .eslintrc*, esa config se conservó (salvo --force-eslint-config)."

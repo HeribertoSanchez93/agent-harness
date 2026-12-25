@@ -2,7 +2,9 @@ name: agent-harness CI
 
 on:
   push:
+    branches: [develop, main]
   pull_request:
+    branches: [develop, main]
 
 jobs:
   validate:
@@ -192,6 +194,86 @@ jobs:
           assert_contains "additional_context" "$OUT" '"additional_context"'
           assert_contains "useEffect mention" "$OUT" 'useEffect'
 
+      - name: Test block-eslint-config-edit.sh
+        run: |
+          set -euo pipefail
+          HOOK="./stacks/react/.cursor/hooks/block-eslint-config-edit.sh"
+          HOOK_NODE="./stacks/node/.cursor/hooks/block-eslint-config-edit.sh"
+          chmod +x "$HOOK" "$HOOK_NODE"
+          cmp "$HOOK" "$HOOK_NODE"
+
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+
+          deny_case() {
+            local label="$1"
+            local payload="$2"
+            local OUT
+            OUT=$(printf '%s' "$payload" | "$HOOK")
+            assert_contains "$label" "$OUT" '"permission":"deny"'
+          }
+
+          allow_case() {
+            local label="$1"
+            local payload="$2"
+            local OUT
+            OUT=$(printf '%s' "$payload" | "$HOOK")
+            assert_contains "$label" "$OUT" '"permission":"allow"'
+          }
+
+          deny_case "edit eslint.config.js" '{"tool_input":{"path":"eslint.config.js","new_string":"export default []"}}'
+          deny_case "edit eslint.config.mjs" '{"tool_input":{"path":"eslint.config.mjs","contents":"export default []"}}'
+          deny_case "edit eslint.config.cjs" '{"tool_input":{"path":"eslint.config.cjs","new_string":"module.exports=[]"}}'
+          deny_case "edit eslint.config.ts" '{"tool_input":{"path":"eslint.config.ts","new_string":"export default []"}}'
+          deny_case "edit .eslintrc.json" '{"tool_input":{"path":".eslintrc.json","new_string":"{}"}}'
+          deny_case "edit nested .eslintrc" '{"tool_input":{"path":"packages/app/.eslintrc","contents":"{}"}}'
+          deny_case "edit .eslintrc.yml" '{"tool_input":{"file_path":".eslintrc.yml","new_string":"root: true"}}'
+          deny_case "empty JSON" '   '
+          deny_case "malformed JSON" '{broken'
+          deny_case "shell overwrite eslint.config.js" '{"command":"echo '\''export default []'\'' > eslint.config.js"}'
+          deny_case "shell rm .eslintrc.json" '{"command":"rm -f .eslintrc.json"}'
+
+          allow_case "edit src/App.tsx" '{"tool_input":{"path":"src/App.tsx","new_string":"export function App() { return null }"}}'
+          allow_case "read eslint config" '{"command":"cat eslint.config.js"}'
+          allow_case "pnpm lint" '{"command":"pnpm run lint"}'
+
+          OUT=$(printf '%s' '{"tool_input":{"path":"eslint.config.js","new_string":"export default []"}}' | "$HOOK_NODE")
+          assert_contains "node copy deny eslint.config.js" "$OUT" '"permission":"deny"'
+
+      - name: Test block-shell-bypass.sh eslint config via shell
+        run: |
+          set -euo pipefail
+          HOOK="./stacks/react/.cursor/hooks/block-shell-bypass.sh"
+          chmod +x "$HOOK"
+
+          assert_contains() {
+            local label="$1"
+            local haystack="$2"
+            local needle="$3"
+            if ! printf '%s' "$haystack" | grep -q "$needle"; then
+              echo "FAIL [$label]: expected output to contain $needle" >&2
+              echo "Got: $haystack" >&2
+              exit 1
+            fi
+          }
+
+          OUT=$(printf '%s' '{"command":"echo '\''{}'\'' > eslint.config.js"}' | "$HOOK")
+          assert_contains "overwrite eslint.config.js" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"rm -f .eslintrc.json"}' | "$HOOK")
+          assert_contains "rm .eslintrc.json" "$OUT" '"permission":"deny"'
+
+          OUT=$(printf '%s' '{"command":"sed -i '\''s/error/off/'\'' eslint.config.mjs"}' | "$HOOK")
+          assert_contains "sed eslint.config.mjs" "$OUT" '"permission":"deny"'
+
       - name: Test apply-harness.sh react (git hooksPath + pre-push)
         run: |
           set -euo pipefail
@@ -203,12 +285,15 @@ jobs:
           test -x "$TMP/.cursor/hooks/block-use-effect.sh"
           test -x "$TMP/.cursor/hooks/block-shell-bypass.sh"
           test -x "$TMP/.cursor/hooks/block-npm.sh"
+          test -x "$TMP/.cursor/hooks/block-eslint-config-edit.sh"
           test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
           test -f "$TMP/eslint.config.js"
           test -f "$TMP/pnpm-workspace.yaml"
           test -f "$TMP/.npmrc"
           grep -q 'block-npm' "$TMP/.cursor/hooks.json"
           grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
+          grep -q 'block-eslint-config-edit' "$TMP/.cursor/hooks.json"
+          grep -q 'develop' "$TMP/.github/workflows/ci.yml"
           test "$(git -C "$TMP" config --get core.hooksPath)" = ".githooks"
           test -x "$TMP/.githooks/pre-push"
           grep -q 'pnpm run lint' "$TMP/.githooks/pre-push"
@@ -221,7 +306,9 @@ jobs:
           "$GITHUB_WORKSPACE/scripts/apply-harness.sh" node "$TMP"
           test -f "$TMP/.cursor/hooks.json"
           test -x "$TMP/.cursor/hooks/block-npm.sh"
+          test -x "$TMP/.cursor/hooks/block-eslint-config-edit.sh"
           grep -q 'block-npm' "$TMP/.cursor/hooks.json"
+          grep -q 'block-eslint-config-edit' "$TMP/.cursor/hooks.json"
           grep -q 'Reglas del stack Node.js' "$TMP/AGENTS.md"
           test -f "$TMP/pnpm-workspace.yaml"
           test -f "$TMP/.npmrc"
@@ -244,14 +331,22 @@ jobs:
           test -x "$TMP/.cursor/hooks/block-use-effect.sh"
           test -x "$TMP/.cursor/hooks/block-shell-bypass.sh"
           test -x "$TMP/.cursor/hooks/block-npm.sh"
+          test -x "$TMP/.cursor/hooks/block-eslint-config-edit.sh"
           test -x "$TMP/.cursor/hooks/post-edit-lint.sh"
           grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
           grep -q 'block-shell-bypass' "$TMP/.cursor/hooks.json"
           grep -q 'block-npm' "$TMP/.cursor/hooks.json"
+          grep -q 'block-eslint-config-edit' "$TMP/.cursor/hooks.json"
           grep -q 'post-edit-lint' "$TMP/.cursor/hooks.json"
           COUNT=$(grep -c 'block-npm.sh' "$TMP/.cursor/hooks.json")
           if [[ "$COUNT" -ne 2 ]]; then
             echo "FAIL: block-npm.sh debe aparecer exactamente 2 veces (shell + preToolUse), got $COUNT" >&2
+            cat "$TMP/.cursor/hooks.json" >&2
+            exit 1
+          fi
+          COUNT_ESLINT=$(grep -c 'block-eslint-config-edit.sh' "$TMP/.cursor/hooks.json")
+          if [[ "$COUNT_ESLINT" -ne 2 ]]; then
+            echo "FAIL: block-eslint-config-edit.sh debe aparecer exactamente 2 veces (shell + preToolUse), got $COUNT_ESLINT" >&2
             cat "$TMP/.cursor/hooks.json" >&2
             exit 1
           fi
@@ -266,7 +361,35 @@ jobs:
           cmds = [e["command"] for e in hooks.get("beforeShellExecution", [])]
           assert "./.cursor/hooks/block-shell-bypass.sh" in cmds
           assert "./.cursor/hooks/block-npm.sh" in cmds
+          assert "./.cursor/hooks/block-eslint-config-edit.sh" in cmds
           pre = [e["command"] for e in hooks.get("preToolUse", [])]
           assert "./.cursor/hooks/block-use-effect.sh" in pre
           assert "./.cursor/hooks/block-npm.sh" in pre
+          assert "./.cursor/hooks/block-eslint-config-edit.sh" in pre
+          PY
+
+      - name: Test apply-harness.sh preserves existing eslint.config.js
+        run: |
+          set -euo pipefail
+          TMP=$(mktemp -d)
+          printf '%s\n' 'export default [{ rules: { "no-console": "error" } }];' >"$TMP/eslint.config.js"
+          BEFORE=$(cat "$TMP/eslint.config.js")
+          OUT=$("$GITHUB_WORKSPACE/scripts/apply-harness.sh" react "$TMP")
+          AFTER=$(cat "$TMP/eslint.config.js")
+          if [[ "$BEFORE" != "$AFTER" ]]; then
+            echo "FAIL: apply-harness pisó eslint.config.js existente" >&2
+            echo "Antes: $BEFORE" >&2
+            echo "Después: $AFTER" >&2
+            exit 1
+          fi
+          printf '%s\n' "$OUT" | grep -q 'se conservó la configuración ESLint existente'
+          grep -q 'block-eslint-config-edit' "$TMP/.cursor/hooks.json"
+          grep -q 'block-use-effect' "$TMP/.cursor/hooks.json"
+          python3 - "$TMP/.cursor/hooks.json" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          for event, entries in data["hooks"].items():
+              keys = [(e.get("command"), e.get("matcher")) for e in entries]
+              if len(keys) != len(set(keys)):
+                  raise SystemExit(f"duplicados en {event}: {keys}")
           PY

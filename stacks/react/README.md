@@ -6,9 +6,9 @@ Este directorio concentra **reglas duras**, **hooks deterministas** y plantillas
 
 | Capa | Dónde vive | Qué hace |
 |------|------------|----------|
-| **Hook determinista** | `.cursor/hooks.json` + `.cursor/hooks/` | Bloqueo mecánico fail-closed: `useEffect` en `src/`/`app/`, bypass de shell, **`npm` / `npx` / `package-lock.json`**. |
+| **Hook determinista** | `.cursor/hooks.json` + `.cursor/hooks/` | Bloqueo mecánico fail-closed: `useEffect` en `src/`/`app/`, bypass de shell, **`npm` / `npx` / `package-lock.json`**, anti-pisado de `eslint.config.*` / `.eslintrc*`. |
 | **Regla de revisión (Reviewer)** | `AGENTS.md` | En proyectos nuevos: `pnpm-lock.yaml`, `packageManager` fijado a pnpm, `onlyBuiltDependencies` auditado y `minimumReleaseAge`. |
-| **ESLint + git hooks + CI** | `eslint.config.js`, `.githooks/`, `.github/workflows/ci.yml` | Lint y build con **pnpm** (`pnpm run lint`, `pnpm run build`). |
+| **ESLint + git hooks + CI** | `eslint.config.js`, `.githooks/`, `.github/workflows/ci.yml` | Lint y build con **pnpm** (`pnpm run lint`, `pnpm run build`). CI en `push`/`pull_request` sobre **`develop` y `main`**. |
 
 ## Cadena de suministro (pnpm v10+)
 
