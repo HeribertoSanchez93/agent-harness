@@ -163,7 +163,7 @@ Plantillas: `stacks/node/pnpm-workspace.yaml`, `stacks/node/.npmrc`, `stacks/rea
 | Stack | Estado |
 |-------|--------|
 | **react** | Sin `useEffect` en `src/`/`app/`, hooks Cursor (shell + tools), anti-npm/`package-lock.json`, pnpm v10+, ESLint, pre-commit/pre-push |
-| **node** | Backend Node/TS y serverless: `AGENTS.md` (validación, secretos, timeouts); hook determinista anti-npm/`npx`/`package-lock.json`; pnpm v10+ |
+| **node** | Backend Node/TS: `AGENTS.md` con **reglas de revisión** de seguridad (fail-closed, rate limit admin, `.env` fuera de Git); hook determinista anti-npm/`npx`/`package-lock.json`; pnpm v10+ |
 | **postgres** | SQL parametrizado, límites y migraciones: `AGENTS.md`; hooks reservados |
 | **python** | Reservado (Ruff, mypy) |
 | **java** | Reservado (Checkstyle, SpotBugs); documentada regla futura `findAll()` sin args |
