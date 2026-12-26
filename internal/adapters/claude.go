@@ -10,7 +10,9 @@ import (
 
 // ClaudeCode speaks the PreToolUse hook contract of Claude Code: the tool's
 // arguments arrive under "tool_input", and the hook blocks the tool call by
-// exiting with 2 after writing the reason to stderr.
+// exiting with 2 after writing the reason to stderr. Claude Code also accepts
+// a denial as JSON on stdout with exit code 0; the exit code is used here
+// because it does not depend on that output being parsed.
 type ClaudeCode struct{}
 
 // Decode reads the tool's arguments the same way for every harness: the
@@ -26,8 +28,8 @@ func (ClaudeCode) Decode(input []byte) (checks.Action, error) {
 //
 // An allowed action gets exit code 0 and no output at all, which means "no
 // decision": the tool call goes on through Claude Code's own permission
-// flow. Answering with an explicit "allow" would skip the prompts and deny
-// rules the user configured, and a check only ever has grounds to deny.
+// flow. Answering with an explicit "allow" would skip the permission prompt
+// the user would otherwise get, and a check only ever has grounds to deny.
 func (ClaudeCode) Respond(_, stderr io.Writer, v checks.Verdict) int {
 	if !v.Deny {
 		return 0

@@ -309,11 +309,11 @@ echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness c
 # código de salida: 2
 ```
 
-En Claude Code, permitir es **no decidir**: el hook no responde y la acción sigue por los permisos que el usuario tenga configurados. Responder `allow` se saltaría esas reglas, y un check solo tiene motivos para denegar.
+En Claude Code, permitir es **no decidir**: el hook no responde y la acción sigue por el flujo de permisos normal. Responder `allow` le quitaría al usuario la pregunta de confirmación (las reglas `deny` y `ask` de Claude Code se aplican igual), y un check solo tiene motivos para denegar.
 
-Claude Code solo bloquea con la salida 2. Un hook que falla con otro código, por ejemplo porque el binario no está instalado, **no bloquea**. Por eso el comando convierte en salida 2 todo lo que no puede evaluar; lo que queda fuera de su alcance es que el binario exista en la máquina.
+Claude Code también acepta la denegación como JSON en stdout con salida 0; se usa la salida 2 porque no depende de que esa respuesta se interprete. Un hook que falla con otro código, por ejemplo porque el binario no está instalado, o que supera su tiempo límite, **no bloquea**. Por eso el comando convierte en salida 2 todo lo que no puede evaluar; lo que queda fuera de su alcance es que el binario exista en la máquina.
 
-Así se declara una regla en `.claude/settings.json` (todavía no lo instala `apply-harness.sh`; es la fase 6):
+Así se declara una regla en `.claude/settings.json` (todavía no lo instala `apply-harness.sh`; es la fase 6). El ejemplo cubre solo `Bash`; cada regla se declara también para las herramientas de edición que le correspondan (`Write|Edit|MultiEdit|NotebookEdit`):
 
 ```json
 {

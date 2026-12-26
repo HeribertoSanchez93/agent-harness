@@ -71,8 +71,10 @@ func TestCheckAnswersInTheClaudeCodeFormat(t *testing.T) {
 		{"allowed command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"pnpm install"}}`, 0},
 		{"denied command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"npm install"}}`, 2},
 		{"denied write", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"denied notebook edit", "lint-config", `{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"eslint.config.js","new_source":"x"}}`, 2},
 		{"empty input", "pnpm-only", "", 2},
 		{"malformed input", "use-effect", "{broken", 2},
+		{"tool input that is not an object", "pnpm-only", `{"tool_input":"x"}`, 2},
 		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
 	}
 

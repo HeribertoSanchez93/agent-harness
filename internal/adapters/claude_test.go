@@ -87,7 +87,7 @@ func TestClaudeCodeRespondDenies(t *testing.T) {
 }
 
 // An allowed action must leave the decision to Claude Code's own permission
-// flow. Answering "allow" would skip the prompts the user configured.
+// flow. Answering "allow" would skip the permission prompt.
 func TestClaudeCodeRespondMakesNoDecisionWhenAllowed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
