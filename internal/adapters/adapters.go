@@ -27,6 +27,7 @@ type Adapter interface {
 var registry = map[string]Adapter{
 	"cursor":      Cursor{},
 	"claude-code": ClaudeCode{},
+	"codex":       Codex{},
 	"gemini":      Gemini{},
 }
 
