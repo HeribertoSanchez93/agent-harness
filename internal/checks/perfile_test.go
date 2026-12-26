@@ -71,8 +71,8 @@ func firstText(o map[string]any, keys ...string) string {
 // judge the text of one file by the path of another: the action is denied
 // exactly when one of its files, taken alone, is denied.
 //
-// It holds by construction (see Rule); this pins it over the registered checks
-// with the edits of the case table.
+// It follows from how a stateless Rule is run (see Rule); this pins it over
+// the registered checks with the edits of the case table.
 func TestEveryCheckJudgesEachFileOnItsOwn(t *testing.T) {
 	corpus := editCorpus(t)
 	var names []string

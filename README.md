@@ -368,9 +368,9 @@ Cuando el binario esté en la rama principal bastará con `go install github.com
 | Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
 | Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
 
-Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Como la regla nunca ve dos archivos a la vez, no puede juzgar el texto de uno por la ruta de otro: vale para cualquier regla que se añada, porque solo se puede registrar una regla con esa forma.
+Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
 
-Límite: esa separación llega hasta donde llega el adaptador. Codex envía un parche con el texto de cada archivo y su adaptador debe entregarlo así. Las herramientas de Cursor, Claude Code y Gemini CLI editan un archivo por llamada; si una llamada nombra varias rutas sin decir qué texto va en cuál, cada ruta se juzga con todo el texto de la llamada, que es la lectura que bloquea de más y nunca de menos.
+El adaptador decide qué texto va con qué ruta. Si la herramienta lo dice (una entrada con su ruta y su texto, o un parche por archivo), cada archivo se juzga con el suyo. Un texto sin dueño declarado se da a todas las rutas de la llamada, que puede bloquear de más y nunca de menos.
 
 Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
 

@@ -83,9 +83,11 @@ type Check func(Action, Settings) Verdict
 // Rule is how a check is written: one function that judges a single file and
 // one that judges the shell command. Either may be nil.
 //
-// A rule is never handed the whole action. It cannot see two files at once,
-// so it cannot judge the text of one file by the path of another, and it
-// cannot relate a file to the command. Only a Rule can be registered.
+// A rule is never handed the whole action, only one piece of it at a time.
+// Written without state kept between calls, it has no way to judge the text
+// of one file by the path of another, or a file by the command. Only a Rule
+// can be registered. A rule that keeps its own state between calls could
+// still relate the pieces; nothing here prevents that, so do not write one.
 type Rule struct {
 	File    func(File, Settings) Verdict
 	Command func(command string, s Settings) Verdict

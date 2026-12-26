@@ -26,9 +26,9 @@ func TestCursorDecode(t *testing.T) {
 			want:  checks.Edit("a\nb", "src/App.tsx"),
 		},
 		{
-			name:  "multi edit collects nested paths and text",
+			name:  "multi edit keeps the text of an entry with its own path",
 			input: `{"tool_input":{"edits":[{"path":"a.ts","new_string":"x","old_string":"y"},{"target_file":"b.ts"}]}}`,
-			want:  checks.Edit("x\ny", "a.ts", "b.ts"),
+			want:  checks.Action{Files: []checks.File{{Path: "a.ts", Content: "x\ny"}, {Path: "b.ts"}}},
 		},
 		{
 			name:  "files as strings and objects",
@@ -148,14 +148,49 @@ func TestDecodeReadsTheTextOfEveryEntry(t *testing.T) {
 	}
 }
 
-// These tools send their texts for the paths they name without saying which
-// text goes where, so every path is judged with all of it.
-func TestDecodeGivesEveryPathTheTextOfTheCall(t *testing.T) {
-	got, err := decode([]byte(`{"files":[{"path":"docs/a.md","content":"useEffect()"},{"path":"src/b.tsx","content":"x"}]}`))
+// When an entry says which text goes to which path, each file is judged with
+// its own text, in either order. This is the shape that was denied by mistake.
+func TestDecodeKeepsTheTextOfAnEntryWithItsPath(t *testing.T) {
+	safe := `{"path":"src/App.tsx","content":"render()"}`
+	docs := `{"path":"docs/example.md","content":"useEffect(fn)"}`
+	for _, list := range []string{"files", "edits"} {
+		for _, entries := range []string{safe + "," + docs, docs + "," + safe} {
+			got, err := decode([]byte(`{"tool_input":{"` + list + `":[` + entries + `]}}`))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got.Files) != 2 || got.Files[0].Content == got.Files[1].Content {
+				t.Fatalf("%s [%s]: files = %+v", list, entries, got.Files)
+			}
+			if v := checks.UseEffect(got, checks.DefaultSettings()); v.Deny {
+				t.Errorf("%s [%s]: a mention in documentation blocked safe product code", list, entries)
+			}
+		}
+	}
+
+	got, err := decode([]byte(`{"files":[` + safe + `,{"path":"src/Other.tsx","content":"useEffect(fn)"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := checks.Edit("useEffect()\nx", "docs/a.md", "src/b.tsx"); !reflect.DeepEqual(got, want) {
-		t.Errorf("action = %+v, want %+v", got, want)
+	if v := checks.UseEffect(got, checks.DefaultSettings()); !v.Deny {
+		t.Error("useEffect written to product code was allowed")
+	}
+}
+
+// A text with no stated owner is given to every path the call names.
+func TestDecodeGivesUnownedTextToEveryPath(t *testing.T) {
+	for name, input := range map[string]string{
+		"text of the call":         `{"content":"useEffect()","files":[{"path":"src/b.tsx","content":"x"},"docs/a.md"]}`,
+		"entry that names no path": `{"files":[{"content":"useEffect()"},{"path":"src/b.tsx","content":"x"}]}`,
+		"path named as a string":   `{"new_string":"useEffect()","files":["src/b.tsx"]}`,
+		"code_edit":                `{"target_file":"src/b.tsx","code_edit":"useEffect()"}`,
+	} {
+		got, err := decode([]byte(input))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if v := checks.UseEffect(got, checks.DefaultSettings()); !v.Deny {
+			t.Errorf("%s: useEffect reached product code: %+v", name, got.Files)
+		}
 	}
 }
