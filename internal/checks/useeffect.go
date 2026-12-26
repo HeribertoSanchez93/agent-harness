@@ -9,14 +9,13 @@ var (
 		regexp.MustCompile(`(?i)eslint\.config`),
 		regexp.MustCompile(`(^|/)\.github/workflows(/|$)`),
 	}
-	productDir    = regexp.MustCompile(`(^|/)(src|app)/`)
 	scriptFile    = regexp.MustCompile(`(?i)\.(tsx?|jsx?|mjs|cjs)$`)
 	effectHookUse = regexp.MustCompile(`\buse(?:Layout)?Effect\b`)
 )
 
 // UseEffect blocks edits to the harness's own files and blocks useEffect and
-// useLayoutEffect in product code under src/ and app/.
-func UseEffect(a Action) Verdict {
+// useLayoutEffect in the project's product code.
+func UseEffect(a Action, s Settings) Verdict {
 	for _, p := range a.Paths {
 		p = slashed(p)
 		for _, zone := range harnessZones {
@@ -29,12 +28,12 @@ func UseEffect(a Action) Verdict {
 		}
 	}
 
+	isProductPath := s.isProductPath()
 	for _, p := range a.Paths {
-		p = slashed(p)
-		isProductCode := productDir.MatchString(p) && scriptFile.MatchString(p)
+		isProductCode := isProductPath(p) && scriptFile.MatchString(slashed(p))
 		if isProductCode && effectHookUse.MatchString(a.Content) {
 			return deny(
-				"Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en src/ y app/.",
+				"Bloqueado por agent-harness: useEffect/useLayoutEffect están prohibidos en código de producto ("+s.productDirList()+").",
 				"Regla dura de stacks/react: está prohibido usar useEffect o useLayoutEffect en código de producto. Usa valores derivados en render, manejadores de eventos o CSS/APIs declarativas.",
 			)
 		}

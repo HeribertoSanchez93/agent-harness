@@ -30,6 +30,29 @@ func TestValidateEnforcesTableSchema(t *testing.T) {
 			wantErr: "leak is only valid in " + tableLeaks,
 		},
 		{
+			name:  "case table accepts a denial the scripts still allow",
+			table: tableCases,
+			c:     hookCase{ID: "a", Check: "block-npm", Raw: &raw, Expect: verdictDeny, Legacy: verdictAllow},
+		},
+		{
+			name:    "case table rejects a legacy denial",
+			table:   tableCases,
+			c:       hookCase{ID: "a", Check: "block-npm", Raw: &raw, Expect: verdictAllow, Legacy: verdictDeny},
+			wantErr: "legacy can only be",
+		},
+		{
+			name:    "case table rejects a legacy equal to the verdict",
+			table:   tableCases,
+			c:       hookCase{ID: "a", Check: "block-npm", Raw: &raw, Expect: verdictAllow, Legacy: verdictAllow},
+			wantErr: "legacy can only be",
+		},
+		{
+			name:    "leak table rejects legacy",
+			table:   tableLeaks,
+			c:       hookCase{ID: "a", Check: "block-npm", Raw: &raw, Expect: verdictDeny, Leak: "still open", Legacy: verdictAllow},
+			wantErr: "legacy is only valid in " + tableCases,
+		},
+		{
 			name:  "leak table accepts deny with a description",
 			table: tableLeaks,
 			c:     hookCase{ID: "a", Check: "block-npm", Raw: &raw, Expect: verdictDeny, Leak: "still open"},

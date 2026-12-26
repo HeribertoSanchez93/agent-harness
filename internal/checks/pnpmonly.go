@@ -7,7 +7,14 @@ import (
 )
 
 var (
-	packageLock = regexp.MustCompile(`(?i)(^|/)package-lock\.json$`)
+	// Lockfiles of the package managers that are not allowed.
+	foreignLockfile = regexp.MustCompile(`(?i)(^|/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|bun\.lockb?)$`)
+
+	// Package managers that install without the supply-chain settings the
+	// harness configures for pnpm.
+	foreignPackageManagers = map[string]bool{
+		"npm": true, "npx": true, "yarn": true, "yarnpkg": true, "bun": true, "bunx": true,
+	}
 
 	// Programs that write the files they are given.
 	lockWriters = map[string]bool{
@@ -17,19 +24,19 @@ var (
 	}
 )
 
-func isPackageLock(path string) bool {
-	return packageLock.MatchString(unquoted(slashed(path)))
+func isForeignLockfile(path string) bool {
+	return foreignLockfile.MatchString(unquoted(slashed(path)))
 }
 
-// PnpmOnly blocks npm and npx, and blocks creating or editing
-// package-lock.json. pnpm is the only package manager allowed.
-func PnpmOnly(a Action) Verdict {
+// PnpmOnly blocks every package manager other than pnpm (npm, npx, yarn, bun
+// and bunx) and blocks creating or editing their lockfiles.
+func PnpmOnly(a Action, _ Settings) Verdict {
 	denyLock := deny(
-		"Bloqueado: package-lock.json está prohibido. Usa pnpm-lock.yaml.",
-		"Política Node/React: no crees ni edites package-lock.json. El lockfile del proyecto debe ser pnpm-lock.yaml.",
+		"Bloqueado: package-lock.json, yarn.lock y bun.lock están prohibidos. Usa pnpm-lock.yaml.",
+		"Política Node/React: no crees ni edites el lockfile de otro gestor de paquetes (package-lock.json, npm-shrinkwrap.json, yarn.lock, bun.lock, bun.lockb). El lockfile del proyecto debe ser pnpm-lock.yaml.",
 	)
 
-	if anyOf(a.Paths, isPackageLock) {
+	if anyOf(a.Paths, isForeignLockfile) {
 		return denyLock
 	}
 
@@ -38,13 +45,13 @@ func PnpmOnly(a Action) Verdict {
 		return FailClosed("pnpm-only", err.Error())
 	}
 	for _, cmd := range cmds {
-		if redirectsTo(cmd, isPackageLock) || writesTo(cmd, lockWriters, isPackageLock) {
+		if redirectsTo(cmd, isForeignLockfile) || writesTo(cmd, lockWriters, isForeignLockfile) {
 			return denyLock
 		}
-		if name, _ := cmd.Program(); name == "npm" || name == "npx" {
+		if name, _ := cmd.Program(); foreignPackageManagers[name] {
 			return deny(
-				"Bloqueado: npm y npx están prohibidos por seguridad de cadena de suministro. Usa pnpm o pnpm dlx.",
-				"Política Node/React: no invoques npm ni npx (tampoco por ruta, encadenados, subshells ni bash -c). Instala con pnpm install, ejecuta scripts con pnpm run y binarios puntuales con pnpm dlx o pnpm exec.",
+				"Bloqueado: npm, npx, yarn y bun están prohibidos por seguridad de cadena de suministro. Usa pnpm o pnpm dlx.",
+				"Política Node/React: no invoques npm, npx, yarn, bun ni bunx (tampoco por ruta, encadenados, subshells, bash -c ni detrás de sudo, env o timeout). Instala con pnpm install, ejecuta scripts con pnpm run y binarios puntuales con pnpm dlx o pnpm exec.",
 			)
 		}
 	}

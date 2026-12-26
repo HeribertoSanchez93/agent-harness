@@ -40,8 +40,9 @@ func FailClosed(check, reason string) Verdict {
 	)
 }
 
-// Check decides whether an action is allowed.
-type Check func(Action) Verdict
+// Check decides whether an action is allowed in a project with the given
+// settings.
+type Check func(Action, Settings) Verdict
 
 var registry = map[string]Check{
 	"use-effect":   UseEffect,
@@ -78,7 +79,7 @@ func anyOf(values []string, match func(string) bool) bool {
 // writesTo reports whether the command runs one of the given file-writing
 // programs on a file that isProtected accepts.
 //
-// sed and perl only write when asked to edit in place. The -i flag is looked
+// sed and perl only write when asked to edit in place. The flag is looked
 // for in every word of the command, including those of a prefix such as
 // `env -i`: reading too much as a write denies a harmless command, while
 // reading too little would let a write through.
@@ -87,15 +88,44 @@ func writesTo(cmd shell.Command, writers map[string]bool, isProtected func(strin
 	if !writers[name] {
 		return false
 	}
-	if name == "sed" || name == "perl" {
-		inPlace := anyOf(cmd.Words, func(word string) bool {
-			return strings.HasPrefix(word, "-i") || strings.HasPrefix(word, "-pi")
-		})
-		if !inPlace {
-			return false
-		}
+	if valueFlags, editsOnRequest := inPlaceValueFlags[name]; editsOnRequest && !editsInPlace(cmd.Words, valueFlags) {
+		return false
 	}
 	return anyOf(args, isProtected)
+}
+
+// inPlaceValueFlags names, for each program that only rewrites its files on
+// request, the short flags that take a value. What follows one of them in a
+// group of flags is its value, not more flags.
+var inPlaceValueFlags = map[string]string{
+	"sed":  "efl",
+	"perl": "MmIeExFCD",
+}
+
+// editsInPlace reports whether one of the words asks the program to rewrite
+// its files: -i alone, with a backup suffix, grouped with other flags as in
+// -Ei or -Wpi, or spelled --in-place.
+//
+// A flag with a value that merely contains the letter, such as perl's
+// -Mstrict or -Ilib, is not a request to edit in place.
+func editsInPlace(words []string, valueFlags string) bool {
+	for _, word := range words {
+		if strings.HasPrefix(word, "--in-place") {
+			return true
+		}
+		if !strings.HasPrefix(word, "-") || strings.HasPrefix(word, "--") {
+			continue
+		}
+		for _, flag := range word[1:] {
+			if flag == 'i' {
+				return true
+			}
+			if strings.ContainsRune(valueFlags, flag) {
+				break
+			}
+		}
+	}
+	return false
 }
 
 // redirectsTo reports whether the command redirects its output to a file that
