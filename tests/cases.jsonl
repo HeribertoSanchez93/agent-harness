@@ -183,3 +183,4 @@
 {"id":"shell-bypass/git-clone-abbreviated-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone --conf=core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
 {"id":"shell-bypass/sed-script-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -e s/i/x/ src/a.ts"}},"expect":"allow"}
 {"id":"shell-bypass/echo-mentions-export","check":"block-shell-bypass","input":{"tool_input":{"command":"echo \"export GIT_CONFIG_KEY_0=core.hooksPath\""}},"expect":"allow"}
+{"id":"npm/shell-valued-long-option-before-c","check":"block-npm","input":{"tool_input":{"command":"bash --rcfile /dev/null -c \"npm install\""}},"expect":"deny"}

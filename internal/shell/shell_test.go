@@ -86,6 +86,9 @@ func TestCommandsFindsEveryProgram(t *testing.T) {
 		{"shell with flags before -c", `bash -e -o pipefail -c "npm install"`, []string{"bash", "npm"}},
 		{"shell behind a launcher", `sudo -u root sh -ec 'npx serve'`, []string{"sh", "npx"}},
 		{"shell running a script", "bash build.sh", []string{"bash"}},
+		{"valued long option before -c", `bash --rcfile /dev/null -c "npm install"`, []string{"bash", "npm"}},
+		{"init file before -c", `bash --init-file x -c "npm install"`, []string{"bash", "npm"}},
+		{"long option after -c", `bash -c --norc "npm install"`, []string{"bash", "npm"}},
 		{"empty", "", nil},
 	}
 

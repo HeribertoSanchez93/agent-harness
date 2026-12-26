@@ -334,7 +334,14 @@ func powershellCommand(args []string) []string {
 }
 
 // shellCommandLine returns what a shell runs when one of its options is -c,
-// alone or grouped as in -lc: the first argument that is not an option.
+// alone or grouped as in -lc: the first argument after it that is not an
+// option.
+//
+// A word before -c that is not an option does not end the search: it may be
+// the value of a long option, as in bash --rcfile x -c "...". When it is a
+// script file instead, the -c after it belongs to the script and the word
+// that follows is read as a command line it never was, which can only add a
+// reading, never hide one.
 func shellCommandLine(args []string) []string {
 	takesLine := false
 	for i := 0; i < len(args); i++ {
@@ -347,8 +354,6 @@ func shellCommandLine(args []string) []string {
 			takesLine = takesLine || strings.ContainsRune(arg, 'c')
 		case takesLine:
 			return []string{arg}
-		default:
-			return nil // a script file: what follows are its own arguments
 		}
 	}
 	return nil
