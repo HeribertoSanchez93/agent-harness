@@ -147,3 +147,28 @@ func TestTheRepositoryBringsTheRoles(t *testing.T) {
 		t.Errorf("roles = %v", names)
 	}
 }
+
+// The CI a stack installs checks the Reviewer's report on the proposed
+// commit, with the project and the harness in separate folders so the
+// harness's own files do not count as changes of the project.
+func TestTheInstalledCIChecksTheReviewersReport(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+	ci := read(t, target, ".github", "workflows", "ci.yml")
+	for _, want := range []string{
+		"if: github.event_name == 'pull_request'",
+		"ref: ${{ github.event.pull_request.head.sha }}",
+		"fetch-depth: 0",
+		"path: project",
+		"path: agent-harness",
+		"secrets.AGENT_HARNESS_TOKEN",
+		`harness" review project`,
+	} {
+		if !strings.Contains(ci, want) {
+			t.Errorf("the installed CI lacks %q", want)
+		}
+	}
+	if strings.Contains(ci, "\t") {
+		t.Error("the workflow has a tab, which YAML does not accept for indentation")
+	}
+}

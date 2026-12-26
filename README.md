@@ -442,7 +442,11 @@ Termina en 0 solo si cada regla tiene exactamente un veredicto (`pass`, `fail` o
 Límites:
 
 - El comando comprueba que el informe esté completo y corresponda al commit. No comprueba que la evidencia sea cierta: eso sigue siendo criterio de quien revisa.
-- No está conectado a los hooks de git ni al CI de las plantillas; hoy se corre a mano o se añade al pipeline del proyecto.
+- El CI que instala el stack de React lo corre en cada pull request (trabajo `review`). Necesita el secreto `AGENT_HARNESS_TOKEN` en el proyecto: un token de solo lectura de este repositorio, que es privado. Sin el secreto el trabajo falla. Los pull requests desde un fork no reciben secretos, así que también fallan.
+- El trabajo compila `harness` desde la rama `main` de este repositorio, de modo que no pasa hasta que el comando `review` esté en `main`.
+- No corre en los push a `develop` y `main`: tras el merge el árbol ya no es el del commit revisado.
+- Los demás stacks no traen plantilla de CI; ahí se corre a mano. Tampoco está en los hooks de git.
+- La ejecución en GitHub Actions no se probó; se probaron los mismos pasos en las pruebas del comando.
 - Los roles no se probaron en vivo dentro de ningún arnés. Sus formatos se tomaron de la documentación de cada uno.
 - Cursor también lee `.claude/agents/`; si se instalan los dos, usa el de `.cursor/agents/`.
 
