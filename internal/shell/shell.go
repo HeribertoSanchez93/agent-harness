@@ -470,8 +470,18 @@ func heredocBody(s []rune, i int, delimiter string) ([]token, int) {
 			bodyEnd--
 		}
 	}
-	tokens := tokenize(string(s[i:bodyEnd]))
-	tokens = append(tokens, token{kind: operator, value: ";"})
+	separator := token{kind: operator, value: ";"}
+	body := string(s[i:bodyEnd])
+	tokens := append(tokenize(body), separator)
+
+	// The body is also read line by line. Read as one text, a quote can pair
+	// with another one many lines below and hide what lies between; that
+	// happens when the delimiter is never found and the body runs to the end.
+	if strings.ContainsAny(body, "'\"`") {
+		for _, line := range strings.Split(body, "\n") {
+			tokens = append(append(tokens, tokenize(line)...), separator)
+		}
+	}
 	return tokens, min(end+1, len(s))
 }
 

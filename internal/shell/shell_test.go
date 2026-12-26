@@ -2,6 +2,7 @@ package shell
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 )
 
@@ -217,13 +218,13 @@ func TestCommandsAreNotHiddenByEarlierText(t *testing.T) {
 		line string
 		want []string
 	}{
-		{"apostrophe in a here-document", "cat <<EOF\nDon't\nEOF\nnpm i", []string{"cat", "don't", "npm"}},
-		{"quoted delimiter", "cat <<'EOF' > n.md\nDon't\nEOF\nnpm i", []string{"cat", "don't", "npm"}},
-		{"tab-stripping here-document", "cat <<-EOF\n\tit's\n\tEOF\nnpm i", []string{"cat", "it's", "npm"}},
-		{"two here-documents", "cat <<A <<B\na's\nA\nb's\nB\nnpm i", []string{"cat", "a's", "b's", "npm"}},
-		{"unfinished here-document", "cat <<EOF\nit's", []string{"cat", "it's"}},
+		{"apostrophe in a here-document", "cat <<EOF\nDon't\nEOF\nnpm i", []string{"cat", "don't", "don't", "npm"}},
+		{"quoted delimiter", "cat <<'EOF' > n.md\nDon't\nEOF\nnpm i", []string{"cat", "don't", "don't", "npm"}},
+		{"tab-stripping here-document", "cat <<-EOF\n\tit's\n\tEOF\nnpm i", []string{"cat", "it's", "it's", "npm"}},
+		{"two here-documents", "cat <<A <<B\na's\nA\nb's\nB\nnpm i", []string{"cat", "a's", "a's", "b's", "b's", "npm"}},
+		{"unfinished here-document", "cat <<EOF\nit's", []string{"cat", "it's", "it's"}},
 		{"line continuation in a here-document", "bash <<EOF\nsudo -u \\\nroot npm i\nEOF", []string{"bash", "npm"}},
-		{"multi-line quote in a here-document", "bash <<EOF\ngit commit -m \"a\nb\" -n\nEOF\nls", []string{"bash", "git", "ls"}},
+		{"multi-line quote in a here-document", "bash <<EOF\ngit commit -m \"a\nb\" -n\nEOF\nls", []string{"bash", "git", "git", "b", "ls"}},
 		{"empty here-document", "cat <<EOF\nEOF\nnpm i", []string{"cat", "npm"}},
 		{"shift operator", "(( x = 1<<2 ))\nnpm i", []string{"x", "npm"}},
 		{"unclosed quote in a shell argument", `bash -c "npm i`, []string{"bash", "npm"}},
@@ -315,7 +316,7 @@ func TestUnclosedQuoteDoesNotHideCommands(t *testing.T) {
 		{"unclosed single quote", "echo 'unterminated\nnpm i", []string{"echo", "npm"}},
 		{"unclosed double quote", "echo \"unterminated\nnpm i", []string{"echo", "npm"}},
 		{"unclosed dollar quote", "echo $'unterminated; npm i", []string{"echo", "npm"}},
-		{"here-document inside a substitution", "printf x \"$(cat <<EOF\nit's\nEOF\n)\"; npm i", []string{"cat", "it's", "printf", "npm"}},
+		{"here-document inside a substitution", "printf x \"$(cat <<EOF\nit's\nEOF\n)\"; npm i", []string{"cat", "it's", "it's", "printf", "npm"}},
 		{"parenthesis in a nested here-document", "echo $(cat <<EOF\n:-)\nEOF\n); npm i", []string{"cat", ":-", "echo", "npm"}},
 		{"apostrophe inside a substitution", "echo $(echo it's); npm i", []string{"echo", "echo", "npm"}},
 		{"closed quotes still group", `echo 'a; npm i'; echo "b && npx c"`, []string{"echo", "echo"}},
@@ -351,4 +352,25 @@ func TestCommandsReturnsForComposedInput(t *testing.T) {
 		}
 	}
 	t.Logf("%d lines", lines)
+}
+
+// When the delimiter of a here-document is never found, its body runs to the
+// end of the text. A quote in it must not pair with one further down and hide
+// the command between them.
+func TestUnfinishedHeredocDoesNotHideCommands(t *testing.T) {
+	lines := []string{
+		"cat <<EOF\nit's\nEOFX\nnpm i\necho 'ok'",
+		"x=$(cat <<EOF\nit's\nEOF)\nnpm i\necho 'ok'",
+		"x=\"$(cat <<EOF\nit's\nEOF)\"\nnpm i\necho 'ok'",
+		"cat <<EOF\nsay \"hi\nnpm i\necho \"bye\"",
+		"cat <<EOF\na `b\nnpm i\nc` d",
+	}
+
+	for _, line := range lines {
+		t.Run(line, func(t *testing.T) {
+			if got := programs(line); !slices.Contains(got, "npm") {
+				t.Errorf("programs(%q) = %v, want npm among them", line, got)
+			}
+		})
+	}
 }

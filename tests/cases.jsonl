@@ -171,3 +171,15 @@
 {"id":"shell-bypass/grep-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"grep -r \"GIT_CONFIG_KEY_0=core.hooksPath\" docs"}},"expect":"allow"}
 {"id":"shell-bypass/git-clone-with-other-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -c core.autocrlf=false url d"}},"expect":"allow"}
 {"id":"shell-bypass/read-git-config","check":"block-shell-bypass","input":{"tool_input":{"command":"cat .git/config"}},"expect":"allow"}
+{"id":"npm/heredoc-closed-by-parenthesis","check":"block-npm","input":{"tool_input":{"command":"x=\"$(cat <<EOF\nit's\nEOF)\"\nnpm i\necho 'ok'"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/heredoc-delimiter-never-found","check":"block-npm","input":{"tool_input":{"command":"cat <<EOF\nit's\nEOFX\nnpm i\necho 'ok'"}},"expect":"deny"}
+{"id":"shell-bypass/readonly-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"readonly GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/zz GIT_CONFIG_COUNT=1; export GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_COUNT; git commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/powershell-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"$env:GIT_CONFIG_KEY_0 = \"core.hooksPath\""}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/setx-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"setx GIT_CONFIG_KEY_0 core.hooksPath"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/perl-in-place-behind-warning-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"perl -Wpi -e s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-in-place-behind-binary-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -bi s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-attached-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -ccore.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-grouped-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -qc core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-abbreviated-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone --conf=core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-script-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -e s/i/x/ src/a.ts"}},"expect":"allow"}
+{"id":"shell-bypass/echo-mentions-export","check":"block-shell-bypass","input":{"tool_input":{"command":"echo \"export GIT_CONFIG_KEY_0=core.hooksPath\""}},"expect":"allow"}

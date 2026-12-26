@@ -7,7 +7,6 @@ package checks
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
 	"github.com/HeribertoSanchez93/agent-harness/internal/shell"
@@ -89,21 +88,44 @@ func writesTo(cmd shell.Command, writers map[string]bool, isProtected func(strin
 	if !writers[name] {
 		return false
 	}
-	if inPlace, editsOnRequest := inPlaceFlag[name]; editsOnRequest && !anyOf(cmd.Words, inPlace.MatchString) {
+	if valueFlags, editsOnRequest := inPlaceValueFlags[name]; editsOnRequest && !editsInPlace(cmd.Words, valueFlags) {
 		return false
 	}
 	return anyOf(args, isProtected)
 }
 
-// inPlaceFlag matches, for each program that only rewrites its files on
-// request, the option that asks for it: -i alone, with a backup suffix, or
-// grouped with flags that take no value, as in -Ei or -0pi.
+// inPlaceValueFlags names, for each program that only rewrites its files on
+// request, the short flags that take a value. What follows one of them in a
+// group of flags is its value, not more flags.
+var inPlaceValueFlags = map[string]string{
+	"sed":  "efl",
+	"perl": "MmIeExFCD",
+}
+
+// editsInPlace reports whether one of the words asks the program to rewrite
+// its files: -i alone, with a backup suffix, grouped with other flags as in
+// -Ei or -Wpi, or spelled --in-place.
 //
-// An option with a value that merely contains the letter, such as perl's
+// A flag with a value that merely contains the letter, such as perl's
 // -Mstrict or -Ilib, is not a request to edit in place.
-var inPlaceFlag = map[string]*regexp.Regexp{
-	"sed":  regexp.MustCompile(`^(-[nEruzs]*i|--in-place)`),
-	"perl": regexp.MustCompile(`^-[pnlaws0-9]*i`),
+func editsInPlace(words []string, valueFlags string) bool {
+	for _, word := range words {
+		if strings.HasPrefix(word, "--in-place") {
+			return true
+		}
+		if !strings.HasPrefix(word, "-") || strings.HasPrefix(word, "--") {
+			continue
+		}
+		for _, flag := range word[1:] {
+			if flag == 'i' {
+				return true
+			}
+			if strings.ContainsRune(valueFlags, flag) {
+				break
+			}
+		}
+	}
+	return false
 }
 
 // redirectsTo reports whether the command redirects its output to a file that
