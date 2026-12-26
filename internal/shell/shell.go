@@ -155,7 +155,8 @@ options:
 // BaseName returns the program name of a command word: no directory, no
 // Windows executable suffix, lower case.
 func BaseName(wordValue string) string {
-	normalized := strings.ReplaceAll(wordValue, `\`, "/")
+	// A stray quote, left by a quote that never closes, is not part of the name.
+	normalized := strings.ReplaceAll(strings.Trim(wordValue, `"'`), `\`, "/")
 	base := normalized
 	if i := strings.LastIndex(normalized, "/"); i >= 0 && i < len(normalized)-1 {
 		base = normalized[i+1:]
@@ -457,26 +458,29 @@ func tokenize(line string) []token {
 // only its delimiter.
 //
 // The body is text for the command that receives it, but that command may be
-// a shell, so each line is still read as a command line. It is read on its
-// own: a quote opened in the body, such as an apostrophe, ends with its line
-// and cannot hide the commands that come after the here-document.
+// a shell, so the body is still read as command lines. It is read apart from
+// the rest of the line: a quote opened in the body, such as an apostrophe,
+// ends with the body and cannot hide the commands that come after it.
 func heredocBody(s []rune, i int, delimiter string) ([]token, int) {
-	var tokens []token
-	for i < len(s) {
-		end := i
-		for end < len(s) && s[end] != '\n' {
-			end++
+	end := skipHeredoc(s, i, delimiter)
+	bodyEnd := end
+	if end < len(s) || isHeredocEnd(lastLine(s[i:end]), delimiter) {
+		// Leave the delimiter line out of the body.
+		for bodyEnd > i && s[bodyEnd-1] != '\n' {
+			bodyEnd--
 		}
-		line := string(s[i:end])
-		i = min(end+1, len(s))
-
-		if isHeredocEnd(line, delimiter) {
-			break
-		}
-		tokens = append(tokens, tokenize(line)...)
-		tokens = append(tokens, token{kind: operator, value: ";"})
 	}
-	return tokens, i
+	tokens := tokenize(string(s[i:bodyEnd]))
+	tokens = append(tokens, token{kind: operator, value: ";"})
+	return tokens, min(end+1, len(s))
+}
+
+func lastLine(s []rune) string {
+	start := len(s)
+	for start > 0 && s[start-1] != '\n' {
+		start--
+	}
+	return string(s[start:])
 }
 
 func isDigits(s []rune) bool {

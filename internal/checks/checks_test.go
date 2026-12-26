@@ -305,12 +305,27 @@ func TestShellBypassOnlyBlocksSettingHooksPath(t *testing.T) {
 		{"export GIT_CONFIG_KEY_0=core.hooksPath; git commit -m x", true},
 		{"env GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/x'\" git commit -m x", true},
 		{"git config core.hooksPath .githooks-off", true},
+		{"git -C . config core.hooksPath x", true},
+		{"git -C repo config --unset core.hooksPath", true},
+		{"git -c a=b config core.hooksPath x", true},
+		{"git --no-pager config --global core.hooksPath x", true},
+		{"git.exe config core.hooksPath x", true},
+		{`git "config" core.hooksPath x`, true},
+		{"git clone -c core.hooksPath=x url d", true},
+		{"git clone --config core.hooksPath=x url d", true},
+		{"git clone --config=core.hooksPath=x url d", true},
+		{"env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_COUNT=1 git commit -m x", true},
+		{"$env:GIT_CONFIG_KEY_0=core.hooksPath", true},
 
 		{`git commit -m "fix: handle core.hooksPath docs"`, false},
 		{"git grep core.hooksPath", false},
 		{"git log --grep core.hooksPath", false},
 		{"git commit -m core.hooksPath=x", false},
 		{"export GIT_CONFIG_COUNT=0", false},
+		{`git commit -m "docs: GIT_CONFIG_KEY_0=core.hooksPath"`, false},
+		{`grep -r "GIT_CONFIG_KEY_0=core.hooksPath" docs`, false},
+		{"git clone -c core.autocrlf=false url d", false},
+		{"git config --get user.email", false},
 	}
 
 	for _, tt := range tests {
@@ -348,7 +363,6 @@ func TestShellBypassReadsEveryWayOfNamingTheTarget(t *testing.T) {
 		{"truncate -s 0 src/a.ts", true},
 		{"echo x >&src/a.ts", true},
 		{"echo x &>src/a.ts", true},
-		{"echo x > SRC/a.ts", true},
 
 		{"cp -r docs /tmp/docs", false},
 		{"cp -rt /tmp/out a b", false},
@@ -360,6 +374,27 @@ func TestShellBypassReadsEveryWayOfNamingTheTarget(t *testing.T) {
 		{"pnpm test 2>&1", false},
 		{"ln -s ../shared docs/shared", false},
 		{"rm -rf dist", false},
+
+		// An option that only contains the letter i does not edit in place.
+		{"perl -Mstrict -ne print src/a.ts", false},
+		{"perl -MFile::Basename -e 1 src/a.ts", false},
+		{"perl -Ilib -ne print src/a.ts", false},
+		{"perl -pi -e s/a/b/ src/a.ts", true},
+		{"perl -i.bak -pe s/a/b/ src/a.ts", true},
+		{"sed -Ei s/a/b/ src/a.ts", true},
+		{"sed -i.bak s/a/b/ src/a.ts", true},
+
+		// Directory names are compared as written.
+		{"cp a.apk ~/Desktop/App/", false},
+
+		// The files that decide which hooks git runs.
+		{"echo x >> .git/config", true},
+		{"sed -i s/a/b/ .git/config", true},
+		{"rm -rf .git/hooks", true},
+		{"cp hook .git/hooks/pre-commit", true},
+		{"cat .git/config", false},
+		{"ls .git/hooks", false},
+		{"rm -rf .git/index.lock", false},
 	}
 
 	for _, tt := range tests {

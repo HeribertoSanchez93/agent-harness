@@ -51,10 +51,19 @@ var (
 	}
 
 	// A GIT_CONFIG_* variable that sets core.hooksPath for the git commands
-	// that inherit it.
-	hooksPathInEnv = regexp.MustCompile(`(?i)GIT_CONFIG_\w*=.*core\.hookspath`)
-	// The value of git -c or --config-env when it sets core.hooksPath.
-	hooksPathSetting = regexp.MustCompile(`(?i)^(--config-env=)?core\.hookspath=`)
+	// that inherit it, as the shell or PowerShell ($env:) assign it.
+	hooksPathInEnv = regexp.MustCompile(`(?i)^(\$env:)?GIT_CONFIG_\w*=.*core\.hookspath`)
+	// Programs that define variables for the commands that follow.
+	exporters = map[string]bool{"export": true, "declare": true, "typeset": true, "set": true, "setx": true}
+
+	// The value git reads as a setting of core.hooksPath, and the options
+	// that carry one in the next word or after an equals sign.
+	hooksPathSetting = regexp.MustCompile(`(?i)^core\.hookspath=`)
+	gitSettingOption = regexp.MustCompile(`^(-c|--config|--config-env)$`)
+	gitSettingPrefix = regexp.MustCompile(`^--config(-env)?=`)
+
+	// Files of the repository that decide which hooks git runs.
+	gitHookFiles = regexp.MustCompile(`(^|/)\.git/(config|hooks)(/|$)`)
 
 	// Programs that write their last argument, or the directory given by -t.
 	copiers = map[string]bool{"cp": true, "mv": true, "install": true, "ln": true}
@@ -71,7 +80,7 @@ var (
 // directories, with or without a trailing slash.
 func isHarnessPath(path string) bool {
 	path = unquoted(slashed(path))
-	if harnessPath.MatchString(path) {
+	if harnessPath.MatchString(path) || gitHookFiles.MatchString(path) {
 		return true
 	}
 	for _, zone := range harnessZones {
@@ -150,22 +159,43 @@ func skipsGitHooks(cmd shell.Command) bool {
 	return subcommand == "commit" && hasShortFlag(options, 'n')
 }
 
-// overridesHooksPath reports whether the command sets core.hooksPath without
-// `git config`: in a GIT_CONFIG_* variable, exported or given to one command,
-// or in an option of git itself (-c, --config-env).
+// overridesHooksPath reports whether the command sets core.hooksPath:
 //
-// A command that only mentions the setting, such as git grep core.hooksPath,
-// does not change it.
+//   - in a GIT_CONFIG_* variable, given to one command or exported;
+//   - with git config, whatever options of git come before the subcommand;
+//   - with a setting option of git or of a subcommand (-c, --config,
+//     --config-env), as in git -c core.hooksPath=x or git clone -c.
+//
+// A command that only mentions the setting, such as git grep core.hooksPath
+// or a commit message, does not change it.
 func overridesHooksPath(cmd shell.Command) bool {
-	if anyOf(cmd.Words, hooksPathInEnv.MatchString) {
+	name, args := cmd.Program()
+
+	// The words before the arguments: assignments, launchers and the program.
+	before := cmd.Words[:len(cmd.Words)-len(args)]
+	if anyOf(before, hooksPathInEnv.MatchString) || (exporters[name] && anyOf(args, hooksPathInEnv.MatchString)) {
 		return true
 	}
-	name, args := cmd.Program()
 	if name != "git" {
 		return false
 	}
-	_, _, own := gitWords(args)
-	return anyOf(own, hooksPathSetting.MatchString)
+
+	if subcommand, rest, _ := gitWords(args); subcommand == "config" && anyOf(rest, hooksPath.MatchString) {
+		return true
+	}
+	for i, arg := range args {
+		switch {
+		case gitSettingOption.MatchString(arg):
+			if i+1 < len(args) && hooksPathSetting.MatchString(args[i+1]) {
+				return true
+			}
+		case gitSettingPrefix.MatchString(arg):
+			if hooksPathSetting.MatchString(gitSettingPrefix.ReplaceAllString(arg, "")) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // gitWords splits the arguments of git into its subcommand, the words after

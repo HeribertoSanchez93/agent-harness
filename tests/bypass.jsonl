@@ -8,3 +8,4 @@
 {"id":"leak/powershell-encoded-command","check":"block-npm","input":{"tool_input":{"command":"powershell -EncodedCommand bgBwAG0AIABpAA=="}},"expect":"deny","leak":"a PowerShell command encoded in base64 is not decoded"}
 {"id":"leak/shell-function","check":"block-npm","input":{"tool_input":{"command":"function f { npm i; }; f"}},"expect":"deny","leak":"the body of a function declared with the function keyword is not followed"}
 {"id":"leak/dd-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"dd if=/tmp/a of=src/A.tsx"}},"expect":"deny","leak":"dd names its output file in an operand (of=) that is not read as a path"}
+{"id":"leak/product-dir-other-case","check":"block-shell-bypass","input":{"tool_input":{"command":"echo x > SRC/a.ts"}},"expect":"deny","leak":"on Windows and macOS a product directory written in another case (SRC/) is the same directory"}

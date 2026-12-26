@@ -89,16 +89,22 @@ func writesTo(cmd shell.Command, writers map[string]bool, isProtected func(strin
 	if !writers[name] {
 		return false
 	}
-	if (name == "sed" || name == "perl") && !anyOf(cmd.Words, inPlaceFlag.MatchString) {
+	if inPlace, editsOnRequest := inPlaceFlag[name]; editsOnRequest && !anyOf(cmd.Words, inPlace.MatchString) {
 		return false
 	}
 	return anyOf(args, isProtected)
 }
 
-// inPlaceFlag matches the option that makes sed or perl rewrite its files:
-// -i alone, with a backup suffix, grouped with other flags as in -Ei or -pi,
-// or spelled --in-place.
-var inPlaceFlag = regexp.MustCompile(`^(-[A-Za-z0-9]*i|--in-place)`)
+// inPlaceFlag matches, for each program that only rewrites its files on
+// request, the option that asks for it: -i alone, with a backup suffix, or
+// grouped with flags that take no value, as in -Ei or -0pi.
+//
+// An option with a value that merely contains the letter, such as perl's
+// -Mstrict or -Ilib, is not a request to edit in place.
+var inPlaceFlag = map[string]*regexp.Regexp{
+	"sed":  regexp.MustCompile(`^(-[nEruzs]*i|--in-place)`),
+	"perl": regexp.MustCompile(`^-[pnlaws0-9]*i`),
+}
 
 // redirectsTo reports whether the command redirects its output to a file that
 // isProtected accepts.

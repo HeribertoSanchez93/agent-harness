@@ -49,8 +49,7 @@ func (s Settings) isProductPath() func(string) bool {
 	if len(s.ProductDirs) == 0 {
 		return func(string) bool { return false }
 	}
-	// Case is ignored: on Windows and macOS, SRC/ and src/ are one directory.
-	inside := regexp.MustCompile(`(?i)(^|/)` + s.productDirs() + `(/|$)`)
+	inside := regexp.MustCompile(`(^|/)` + s.productDirs() + `(/|$)`)
 	return func(path string) bool {
 		return inside.MatchString(unquoted(slashed(path)))
 	}
