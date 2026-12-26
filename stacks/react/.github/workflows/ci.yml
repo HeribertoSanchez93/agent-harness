@@ -59,10 +59,11 @@ jobs:
   review:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    env:
-      AGENT_HARNESS_TOKEN: ${{ secrets.AGENT_HARNESS_TOKEN }}
     steps:
+      # El token solo llega a este paso y al checkout de agent-harness.
       - name: Comprobar el secreto AGENT_HARNESS_TOKEN
+        env:
+          AGENT_HARNESS_TOKEN: ${{ secrets.AGENT_HARNESS_TOKEN }}
         run: |
           if [ -z "$AGENT_HARNESS_TOKEN" ]; then
             echo "::error::Falta el secreto AGENT_HARNESS_TOKEN (token de solo lectura de agent-harness). Sin él no se puede comprobar el informe del Reviewer."
@@ -75,14 +76,17 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           path: project
+          persist-credentials: false
 
       - name: Checkout de agent-harness
         uses: actions/checkout@v4
         with:
           repository: HeribertoSanchez93/agent-harness
-          ref: main
+          # La variable AGENT_HARNESS_REF del proyecto fija una versión (tag o commit).
+          ref: ${{ vars.AGENT_HARNESS_REF || 'main' }}
           token: ${{ secrets.AGENT_HARNESS_TOKEN }}
           path: agent-harness
+          persist-credentials: false
 
       - name: Setup Go
         uses: actions/setup-go@v5

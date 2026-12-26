@@ -162,11 +162,18 @@ func TestTheInstalledCIChecksTheReviewersReport(t *testing.T) {
 		"path: project",
 		"path: agent-harness",
 		"secrets.AGENT_HARNESS_TOKEN",
+		"ref: ${{ vars.AGENT_HARNESS_REF || 'main' }}",
 		`harness" review project`,
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("the installed CI lacks %q", want)
 		}
+	}
+	if n := strings.Count(ci, "persist-credentials: false"); n != 2 {
+		t.Errorf("%d checkouts drop their credentials, want both", n)
+	}
+	if strings.Count(ci, "secrets.AGENT_HARNESS_TOKEN") != 2 || strings.Contains(ci, "    env:\n      AGENT_HARNESS_TOKEN") {
+		t.Error("the token must reach only the step that checks it and the checkout that uses it")
 	}
 	if strings.Contains(ci, "\t") {
 		t.Error("the workflow has a tab, which YAML does not accept for indentation")
