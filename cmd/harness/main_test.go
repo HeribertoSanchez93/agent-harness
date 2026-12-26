@@ -141,6 +141,35 @@ func TestCheckAnswersInTheGeminiFormat(t *testing.T) {
 	}
 }
 
+func TestCheckAnswersInTheCodexFormat(t *testing.T) {
+	tests := []struct {
+		name, check, stdin string
+		wantCode           int
+	}{
+		{"allow", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"pnpm install"}}`, 0},
+		{"deny", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"npm install"}}`, 2},
+		{"patch", "use-effect", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+useEffect(fn)\n*** End Patch"}}`, 2},
+		{"valid patch", "use-effect", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** End Patch"}}`, 0},
+		{"truncated patch", "pnpm-only", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Delete File: a"}}`, 2},
+		{"invalid tool name", "use-effect", `{"tool_name":7,"tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** End Patch"}}`, 2},
+		{"content without destination", "use-effect", `{"tool_input":{"content":"render()"}}`, 2},
+		{"content with destination", "use-effect", `{"tool_input":{"file_path":"src/App.tsx","content":"render()"}}`, 0},
+		{"command without tool name", "pnpm-only", `{"tool_input":{"command":"pnpm install"}}`, 0},
+		{"empty", "pnpm-only", "", 2},
+		{"malformed", "use-effect", "{broken", 2},
+		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runHarness(t, tt.stdin, "check", tt.check, "--from", "codex")
+			if got.code != tt.wantCode || got.stdout != "" || (tt.wantCode == 0 && got.stderr != "") || (tt.wantCode == 2 && strings.TrimSpace(got.stderr) == "") {
+				t.Fatalf("exit=%d stdout=%q stderr=%q", got.code, got.stdout, got.stderr)
+			}
+		})
+	}
+}
+
 func TestFlagSpellingsAndPositions(t *testing.T) {
 	stdin := `{"tool_input":{"command":"npm install"}}`
 	for _, args := range [][]string{

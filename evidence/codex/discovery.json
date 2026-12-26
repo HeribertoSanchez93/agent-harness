@@ -1,0 +1,57 @@
+{
+  "hooks_list": [
+    {
+      "cwd": ".",
+      "project_trust": "trusted",
+      "hooks": []
+    },
+    {
+      "cwd": "evidence/codex/sample",
+      "project_trust": "untrusted",
+      "hooks": []
+    },
+    {
+      "cwd": "evidence/codex/sample",
+      "project_trust": "trusted",
+      "hooks": [
+        {
+          "eventName": "preToolUse",
+          "source": "project",
+          "enabled": true,
+          "trustStatus": "untrusted",
+          "command": "python -B .codex/lab/probe.py"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "cwd": "evidence/codex/sample",
+      "model": "gpt-5.5",
+      "effort": "medium",
+      "outer": true,
+      "inner": false
+    },
+    {
+      "cwd": "evidence/codex/sample/child",
+      "model": "gpt-5.5",
+      "effort": "medium",
+      "outer": true,
+      "inner": true
+    },
+    {
+      "cwd": ".",
+      "model": "gpt-5.6-terra",
+      "effort": "high",
+      "outer": false,
+      "inner": false
+    },
+    {
+      "cwd": "evidence/codex/sample",
+      "model": "gpt-5.5",
+      "effort": "medium",
+      "outer": true,
+      "inner": false
+    }
+  ]
+}
