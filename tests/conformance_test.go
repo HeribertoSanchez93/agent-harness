@@ -250,6 +250,7 @@ var runners = []runner{
 	}},
 	{name: "go", read: cursorVerdict, command: goCheck("cursor")},
 	{name: "claude-code", read: claudeCodeVerdict, command: goCheck("claude-code")},
+	{name: "codex", read: claudeCodeVerdict, command: goCheck("codex")},
 }
 
 // cursorVerdict reads the contract of Cursor and Grok Build: exit code 0 and
