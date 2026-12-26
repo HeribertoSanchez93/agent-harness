@@ -7,6 +7,7 @@ package checks
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/HeribertoSanchez93/agent-harness/internal/shell"
@@ -79,7 +80,7 @@ func anyOf(values []string, match func(string) bool) bool {
 // writesTo reports whether the command runs one of the given file-writing
 // programs on a file that isProtected accepts.
 //
-// sed and perl only write when asked to edit in place. The -i flag is looked
+// sed and perl only write when asked to edit in place. The flag is looked
 // for in every word of the command, including those of a prefix such as
 // `env -i`: reading too much as a write denies a harmless command, while
 // reading too little would let a write through.
@@ -88,16 +89,16 @@ func writesTo(cmd shell.Command, writers map[string]bool, isProtected func(strin
 	if !writers[name] {
 		return false
 	}
-	if name == "sed" || name == "perl" {
-		inPlace := anyOf(cmd.Words, func(word string) bool {
-			return strings.HasPrefix(word, "-i") || strings.HasPrefix(word, "-pi")
-		})
-		if !inPlace {
-			return false
-		}
+	if (name == "sed" || name == "perl") && !anyOf(cmd.Words, inPlaceFlag.MatchString) {
+		return false
 	}
 	return anyOf(args, isProtected)
 }
+
+// inPlaceFlag matches the option that makes sed or perl rewrite its files:
+// -i alone, with a backup suffix, grouped with other flags as in -Ei or -pi,
+// or spelled --in-place.
+var inPlaceFlag = regexp.MustCompile(`^(-[A-Za-z0-9]*i|--in-place)`)
 
 // redirectsTo reports whether the command redirects its output to a file that
 // isProtected accepts.

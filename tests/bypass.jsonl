@@ -4,3 +4,7 @@
 {"id":"leak/other-interpreter","check":"block-npm","input":{"tool_input":{"command":"python3 -c \"import os; os.system('npm install')\""}},"expect":"deny","leak":"another interpreter (python, node) can start the package manager"}
 {"id":"leak/npm-through-pnpm-dlx","check":"block-npm","input":{"tool_input":{"command":"pnpm dlx npm install"}},"expect":"deny","leak":"npm started through pnpm dlx or pnpm exec"}
 {"id":"leak/write-by-program-option","check":"block-shell-bypass","input":{"tool_input":{"command":"curl -o src/A.tsx https://example.com/a"}},"expect":"deny","leak":"programs that write the file named by an option (curl -o, dd of=) are not treated as writes"}
+{"id":"leak/git-alias-no-verify","check":"block-shell-bypass","input":{"tool_input":{"command":"git -c alias.c=\"commit -n\" c"}},"expect":"deny","leak":"an alias defined inline can carry -n or --no-verify"}
+{"id":"leak/powershell-encoded-command","check":"block-npm","input":{"tool_input":{"command":"powershell -EncodedCommand bgBwAG0AIABpAA=="}},"expect":"deny","leak":"a PowerShell command encoded in base64 is not decoded"}
+{"id":"leak/shell-function","check":"block-npm","input":{"tool_input":{"command":"function f { npm i; }; f"}},"expect":"deny","leak":"the body of a function declared with the function keyword is not followed"}
+{"id":"leak/dd-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"dd if=/tmp/a of=src/A.tsx"}},"expect":"deny","leak":"dd names its output file in an operand (of=) that is not read as a path"}

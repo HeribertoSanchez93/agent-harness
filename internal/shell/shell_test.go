@@ -208,3 +208,142 @@ func TestCommandsToleratesUnfinishedInput(t *testing.T) {
 		}
 	}
 }
+
+// A quote opened inside a here-document, or a parenthesis inside quotes, must
+// not hide the commands written after it.
+func TestCommandsAreNotHiddenByEarlierText(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"apostrophe in a here-document", "cat <<EOF\nDon't\nEOF\nnpm i", []string{"cat", "don't", "npm"}},
+		{"quoted delimiter", "cat <<'EOF' > n.md\nDon't\nEOF\nnpm i", []string{"cat", "don't", "npm"}},
+		{"tab-stripping here-document", "cat <<-EOF\n\tit's\n\tEOF\nnpm i", []string{"cat", "it's", "npm"}},
+		{"two here-documents", "cat <<A <<B\na's\nA\nb's\nB\nnpm i", []string{"cat", "a's", "b's", "npm"}},
+		{"unfinished here-document", "cat <<EOF\nit's", []string{"cat", "it's"}},
+		{"multi-line quote outside a here-document", "git commit -m \"one\n\nnpm install\"", []string{"git"}},
+		{"escaped quote in dollar quotes", `echo $'it\'s'; npm i`, []string{"echo", "npm"}},
+		{"quoted parenthesis in a substitution", `echo "$(echo ")")"; npm i`, []string{"echo", "echo", "npm"}},
+		{"single-quoted parenthesis in a substitution", `echo $(echo ')'); npm i`, []string{"echo", "echo", "npm"}},
+		{"escaped parenthesis in a substitution", `echo $(echo \)); npm i`, []string{"echo", "echo", "npm"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := programs(tt.line); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("programs(%q) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCommandsFollowsKeywordsAndOtherShells(t *testing.T) {
+	tests := []struct {
+		line string
+		want []string
+	}{
+		{"if [ -f x ]; then npm i; else npx y; fi", []string{"[", "npm", "npx", "fi"}},
+		{"while true; do npm i; done", []string{"true", "npm", "done"}},
+		{"test -d x || { npm i; }", []string{"test", "npm", "}"}},
+		{"! npm i", []string{"npm"}},
+		{"winpty npm i", []string{"npm"}},
+		{"doas -u root npm i", []string{"npm"}},
+		{"2>/dev/null npm i", []string{"npm"}},
+		{"npm i 2>&1", []string{"npm"}},
+		{`bash <<< "npm i"`, []string{"bash", "npm"}},
+		{`su -c "npm i" deploy`, []string{"su", "npm"}},
+		{"cmd //c npm i", []string{"cmd", "npm"}},
+		{"cmd /d/c npm i", []string{"cmd", "npm"}},
+		{"powershell npm i", []string{"powershell", "npm"}},
+		{`powershell -NoProfile -ExecutionPolicy Bypass -Com "npm i"`, []string{"powershell", "npm"}},
+		{`pwsh -Command "& { npm i }"`, []string{"pwsh", "npm"}},
+		{"powershell -File build.ps1 npm", []string{"powershell"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			if got := programs(tt.line); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("programs(%q) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRedirectionSpellings(t *testing.T) {
+	tests := []struct {
+		line string
+		want []Redir
+	}{
+		{"echo x >&out.txt", []Redir{{">", "out.txt"}}},
+		{"echo x &>out.txt", []Redir{{">", "out.txt"}}},
+		{"echo x &>>out.txt", []Redir{{">>", "out.txt"}}},
+		{"echo x 2>err.txt", []Redir{{">", "err.txt"}}},
+		{"echo x 2>&1", []Redir{{">", "1"}}},
+		{"cat - <<< text", []Redir{{"<<<", "text"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.line, func(t *testing.T) {
+			cmds, err := Commands(tt.line)
+			if err != nil || len(cmds) != 1 {
+				t.Fatalf("got %d commands and error %v, want 1 command", len(cmds), err)
+			}
+			if got := cmds[0].Redirs; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("redirections = %v, want %v", got, tt.want)
+			}
+			if words := cmds[0].Words; len(words) != 2 {
+				t.Errorf("words = %q, want the program and one argument", words)
+			}
+		})
+	}
+}
+
+// A quote that never closes is text, so it cannot swallow the rest of the line.
+func TestUnclosedQuoteDoesNotHideCommands(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+		want []string
+	}{
+		{"apostrophe in a windows path", `cd C:\repo\it's && npm i`, []string{"cd", "cd", "npm"}},
+		{"unclosed single quote", "echo 'unterminated\nnpm i", []string{"echo", "npm"}},
+		{"unclosed double quote", "echo \"unterminated\nnpm i", []string{"echo", "npm"}},
+		{"unclosed dollar quote", "echo $'unterminated; npm i", []string{"echo", "npm"}},
+		{"here-document inside a substitution", "printf x \"$(cat <<EOF\nit's\nEOF\n)\"; npm i", []string{"cat", "it's", "printf", "npm"}},
+		{"parenthesis in a nested here-document", "echo $(cat <<EOF\n:-)\nEOF\n); npm i", []string{"cat", ":-", "echo", "npm"}},
+		{"apostrophe inside a substitution", "echo $(echo it's); npm i", []string{"echo", "echo", "npm"}},
+		{"closed quotes still group", `echo 'a; npm i'; echo "b && npx c"`, []string{"echo", "echo"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := programs(tt.line); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("programs(%q) = %v, want %v", tt.line, got, tt.want)
+			}
+		})
+	}
+}
+
+// Commands must return for any input: a hook that hangs blocks the agent.
+// The test binary's own time limit turns a hang into a failure.
+func TestCommandsReturnsForComposedInput(t *testing.T) {
+	fragments := []string{
+		"npm i", "'", `"`, "`", "$(", ")", "(", "<<EOF", "<<-'EOF'", "<<<", "<<", "\n", "EOF\n", `\`, "$'", `$"`,
+		"#", ";", "&&", ">&", "&>>", "2>", " ", "\t", "{", "}", "it's", "find . -exec", "bash -c", "cmd /c", "sudo -u",
+	}
+	lines := 0
+	for _, a := range fragments {
+		for _, b := range fragments {
+			for _, c := range fragments {
+				for _, line := range []string{a + b + c, a + " " + b + " " + c, a + "\n" + b + "\n" + c} {
+					if _, err := Commands(line); err != nil {
+						t.Fatalf("Commands(%q) failed: %v", line, err)
+					}
+					lines++
+				}
+			}
+		}
+	}
+	t.Logf("%d lines", lines)
+}

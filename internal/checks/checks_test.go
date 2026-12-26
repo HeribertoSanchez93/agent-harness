@@ -290,3 +290,94 @@ func TestParseProductDirs(t *testing.T) {
 		}
 	}
 }
+
+// Naming core.hooksPath is not the same as setting it.
+func TestShellBypassOnlyBlocksSettingHooksPath(t *testing.T) {
+	tests := []struct {
+		command string
+		deny    bool
+	}{
+		{"git -c core.hooksPath=/dev/null commit -m x", true},
+		{"git -C repo -c CORE.HOOKSPATH=x commit -m y", true},
+		{"git --config-env=core.hooksPath=X commit -m x", true},
+		{"git --config-env core.hooksPath=X commit -m x", true},
+		{"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x git commit -m x", true},
+		{"export GIT_CONFIG_KEY_0=core.hooksPath; git commit -m x", true},
+		{"env GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/x'\" git commit -m x", true},
+		{"git config core.hooksPath .githooks-off", true},
+
+		{`git commit -m "fix: handle core.hooksPath docs"`, false},
+		{"git grep core.hooksPath", false},
+		{"git log --grep core.hooksPath", false},
+		{"git commit -m core.hooksPath=x", false},
+		{"export GIT_CONFIG_COUNT=0", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			if v := ShellBypass(Action{Command: tt.command}, DefaultSettings()); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestShellBypassReadsEveryWayOfNamingTheTarget(t *testing.T) {
+	tests := []struct {
+		command string
+		deny    bool
+	}{
+		{"cp -rt src/ a", true},
+		{"cp -at .githooks x", true},
+		{"cp -t.githooks x", true},
+		{"mv -vt app a b", true},
+		{"cp pre-commit .githooks", true},
+		{"mv x.json .cursor", true},
+		{"cp ci.yml .github/workflows", true},
+		{"install hook .githooks/pre-commit", true},
+		{"ln -sf x src/a.ts", true},
+		{"rm -rf .githooks", true},
+		{"rmdir .cursor", true},
+		{"mv .githooks /tmp/x", true},
+		{"chmod -x .githooks/pre-commit", true},
+		{"sed -E -i s/a/b/ src/a.ts", true},
+		{"sed -n -i s/a/b/ src/a.ts", true},
+		{"sed --in-place=.bak s/a/b/ src/a.ts", true},
+		{"perl -0pi -e s/a/b/ app/page.tsx", true},
+		{`echo x | tee s""rc/a.ts`, true},
+		{"truncate -s 0 src/a.ts", true},
+		{"echo x >&src/a.ts", true},
+		{"echo x &>src/a.ts", true},
+		{"echo x > SRC/a.ts", true},
+
+		{"cp -r docs /tmp/docs", false},
+		{"cp -rt /tmp/out a b", false},
+		{"ls .githooks", false},
+		{"sed -n 1,5p src/a.ts", false},
+		{"sed -E s/a/b/ src/a.ts", false},
+		{"tee out.log", false},
+		{"pnpm test >&2", false},
+		{"pnpm test 2>&1", false},
+		{"ln -s ../shared docs/shared", false},
+		{"rm -rf dist", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			if v := ShellBypass(Action{Command: tt.command}, DefaultSettings()); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestPnpmOnlyBlocksBothBunLockfiles(t *testing.T) {
+	for _, path := range []string{"bun.lock", "bun.lockb", "packages/web/bun.lock"} {
+		if v := PnpmOnly(Action{Paths: []string{path}}, DefaultSettings()); !v.Deny {
+			t.Errorf("editing %s was allowed", path)
+		}
+	}
+	if v := PnpmOnly(Action{Paths: []string{"bun.lockfile.md"}}, DefaultSettings()); v.Deny {
+		t.Error("a file that only starts like a lockfile was denied")
+	}
+}

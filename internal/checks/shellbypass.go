@@ -50,9 +50,37 @@ var (
 		"--squash": true, "--template": true, "--cleanup": true, "--trailer": true,
 	}
 
+	// A GIT_CONFIG_* variable that sets core.hooksPath for the git commands
+	// that inherit it.
+	hooksPathInEnv = regexp.MustCompile(`(?i)GIT_CONFIG_\w*=.*core\.hookspath`)
+	// The value of git -c or --config-env when it sets core.hooksPath.
+	hooksPathSetting = regexp.MustCompile(`(?i)^(--config-env=)?core\.hookspath=`)
+
 	// Programs that write their last argument, or the directory given by -t.
-	copiers = map[string]bool{"cp": true, "mv": true, "install": true}
+	copiers = map[string]bool{"cp": true, "mv": true, "install": true, "ln": true}
+	// Programs that write the files they are given.
+	fileWriters = map[string]bool{"tee": true, "sed": true, "perl": true, "truncate": true}
+	// Programs that change or remove the files they are given.
+	fileAlterers = map[string]bool{
+		"tee": true, "sed": true, "perl": true, "truncate": true, "rm": true, "rmdir": true,
+		"mv": true, "unlink": true, "chmod": true, "chown": true,
+	}
 )
+
+// isHarnessPath reports whether the path is one of the harness's own files or
+// directories, with or without a trailing slash.
+func isHarnessPath(path string) bool {
+	path = unquoted(slashed(path))
+	if harnessPath.MatchString(path) {
+		return true
+	}
+	for _, zone := range harnessZones {
+		if zone.MatchString(path) {
+			return true
+		}
+	}
+	return false
+}
 
 // ShellBypass blocks shell commands that would get around the other controls:
 // skipping git hooks, changing the harness's own files, or editing product
@@ -80,7 +108,6 @@ func ShellBypass(a Action, s Settings) Verdict {
 	c := slashed(a.Command)
 	productPath := pattern(`(^|[{S}/'"])` + s.productDirs() + `/`)
 	isProductPath := s.isProductPath()
-	isHarnessPath := func(path string) bool { return harnessPath.MatchString(slashed(path)) }
 
 	switch {
 	case gitWord.MatchString(c) && noVerify.MatchString(c), anyCommand(skipsGitHooks):
@@ -93,12 +120,12 @@ func ShellBypass(a Action, s Settings) Verdict {
 			"Bloqueado: no se puede cambiar core.hooksPath (bypass de .githooks).",
 			"core.hooksPath está fijado por agent-harness; no lo modifiques por shell, tampoco con git -c ni con variables GIT_CONFIG_*.",
 		)
-	case altersFile.MatchString(c) && harnessPath.MatchString(c), anyCommand(writesInto(isHarnessPath)):
+	case altersFile.MatchString(c) && harnessPath.MatchString(c), anyCommand(writesInto(isHarnessPath, fileAlterers)):
 		return deny(
 			"Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config.*, .eslintrc* ni .github/workflows/ por shell.",
 			"Zonas de seguridad del harness: no sobrescribas ni borres la config de ESLint ni otras zonas protegidas por redirecciones, sed, tee, rm o cp.",
 		)
-	case writesFile.MatchString(c) && productPath.MatchString(c), anyCommand(writesInto(isProductPath)):
+	case writesFile.MatchString(c) && productPath.MatchString(c), anyCommand(writesInto(isProductPath, fileWriters)):
 		return deny(
 			"Bloqueado: no edites archivos de código de producto ("+s.productDirList()+") por shell; usa las herramientas Write/Edit/StrReplace.",
 			"Las ediciones en código de producto deben pasar por preToolUse (block-use-effect y ESLint). Tampoco copies ni muevas archivos hacia esas carpetas con cp, mv o redirecciones.",
@@ -118,31 +145,42 @@ func skipsGitHooks(cmd shell.Command) bool {
 		return true
 	}
 
-	subcommand, options := gitSubcommand(args)
+	subcommand, options, _ := gitWords(args)
 	// -n means --no-verify only for commit; for push it is --dry-run.
 	return subcommand == "commit" && hasShortFlag(options, 'n')
 }
 
-// overridesHooksPath reports whether a git invocation names core.hooksPath in
-// any of its words: `git config`, `git -c`, or a GIT_CONFIG_* variable.
+// overridesHooksPath reports whether the command sets core.hooksPath without
+// `git config`: in a GIT_CONFIG_* variable, exported or given to one command,
+// or in an option of git itself (-c, --config-env).
+//
+// A command that only mentions the setting, such as git grep core.hooksPath,
+// does not change it.
 func overridesHooksPath(cmd shell.Command) bool {
-	name, _ := cmd.Program()
-	return name == "git" && anyOf(cmd.Words, hooksPath.MatchString)
+	if anyOf(cmd.Words, hooksPathInEnv.MatchString) {
+		return true
+	}
+	name, args := cmd.Program()
+	if name != "git" {
+		return false
+	}
+	_, _, own := gitWords(args)
+	return anyOf(own, hooksPathSetting.MatchString)
 }
 
-// gitSubcommand skips the options of git itself and returns the subcommand
-// and the words after it.
-func gitSubcommand(args []string) (string, []string) {
+// gitWords splits the arguments of git into its subcommand, the words after
+// it, and the options of git itself that come before it.
+func gitWords(args []string) (subcommand string, rest, own []string) {
 	for i := 0; i < len(args); i++ {
 		switch arg := args[i]; {
 		case gitValueOptions[arg]:
 			i++
 		case strings.HasPrefix(arg, "-"):
 		default:
-			return arg, args[i+1:]
+			return arg, args[i+1:], args[:i]
 		}
 	}
-	return "", nil
+	return "", nil, args
 }
 
 // hasShortFlag reports whether the options of git commit include the short
@@ -175,11 +213,12 @@ func hasShortFlag(options []string, flag rune) bool {
 	return false
 }
 
-// writesInto returns a matcher for commands that write a protected path by
-// redirecting to it or by copying or moving a file onto it.
-func writesInto(isProtected func(string) bool) func(shell.Command) bool {
+// writesInto returns a matcher for commands that write a protected path: by
+// redirecting to it, by copying, moving or linking a file onto it, or by
+// running on it one of the given programs.
+func writesInto(isProtected func(string) bool, programs map[string]bool) func(shell.Command) bool {
 	return func(cmd shell.Command) bool {
-		if redirectsTo(cmd, isProtected) {
+		if redirectsTo(cmd, isProtected) || writesTo(cmd, programs, isProtected) {
 			return true
 		}
 		name, args := cmd.Program()
@@ -187,7 +226,7 @@ func writesInto(isProtected func(string) bool) func(shell.Command) bool {
 	}
 }
 
-// destination returns where cp, mv or install write: the directory given
+// destination returns where cp, mv, install or ln write: the directory given
 // with -t, or the last of two or more operands. It is empty when there is
 // none.
 func destination(args []string) string {
@@ -195,13 +234,24 @@ func destination(args []string) string {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "-t" || arg == "--target-directory":
+		case arg == "--target-directory":
 			if i+1 < len(args) {
 				return args[i+1]
 			}
 		case strings.HasPrefix(arg, "--target-directory="):
 			return strings.TrimPrefix(arg, "--target-directory=")
-		case strings.HasPrefix(arg, "-") && arg != "-":
+		case strings.HasPrefix(arg, "--") || arg == "-":
+		case strings.HasPrefix(arg, "-"):
+			// -t can be grouped with other flags (-rt dir) and can carry
+			// the directory attached (-tdir).
+			if _, attached, found := strings.Cut(arg, "t"); found {
+				if attached != "" {
+					return attached
+				}
+				if i+1 < len(args) {
+					return args[i+1]
+				}
+			}
 		default:
 			operands = append(operands, arg)
 		}

@@ -42,7 +42,7 @@ type token struct {
 
 // Redir is one redirection of a simple command.
 type Redir struct {
-	Op     string // ">", ">>", "<" or "<<"
+	Op     string // ">", ">>", "<", "<<" or "<<<"
 	Target string // empty when no word follows the operator
 }
 
@@ -64,6 +64,17 @@ var (
 
 	shells = map[string]bool{
 		"bash": true, "sh": true, "zsh": true, "dash": true, "ksh": true, "ash": true, "fish": true,
+	}
+
+	// cmd runs what follows /c or /k. The switch can be written //c, as Git
+	// Bash requires, or joined to others, as in /d/c.
+	cmdRunSwitch = regexp.MustCompile(`(?i)^/{1,2}(?:[a-z]/)*[ck]$`)
+
+	// Options of PowerShell that take a value, each one abbreviable.
+	powershellValueOptions = []string{
+		"-executionpolicy", "-ep", "-windowstyle", "-inputformat", "-if", "-outputformat", "-of",
+		"-workingdirectory", "-wd", "-configurationname", "-version", "-settingsfile",
+		"-psconsolefile", "-custompipename", "-encodedcommand", "-ec",
 	}
 
 	// The options of find that run the words after them, up to ";" or "+".
@@ -104,6 +115,10 @@ var launchers = map[string]launcher{
 	"setsid":   {},
 	"busybox":  {},
 	"corepack": {},
+	"winpty":   {},
+
+	// Shell keywords that are followed by a command.
+	"if": {}, "then": {}, "elif": {}, "else": {}, "while": {}, "until": {}, "do": {}, "!": {}, "{": {},
 }
 
 // command returns the words that follow the launcher's own options.
@@ -262,19 +277,55 @@ func nestedLines(c Command) []string {
 
 	switch {
 	case shells[name]:
-		return shellCommandLine(args)
+		lines := shellCommandLine(args)
+		for _, r := range c.Redirs {
+			if r.Op == "<<<" {
+				lines = append(lines, r.Target) // a here-string is the script
+			}
+		}
+		return lines
 	case name == "eval":
 		return rest(-1)
+	case name == "su":
+		for i, arg := range args {
+			if (arg == "-c" || arg == "--command") && i+1 < len(args) {
+				return []string{args[i+1]}
+			}
+		}
 	case name == "cmd":
 		for i, arg := range args {
-			if strings.EqualFold(arg, "/c") || strings.EqualFold(arg, "/k") {
+			if cmdRunSwitch.MatchString(arg) {
 				return rest(i)
 			}
 		}
 	case name == "powershell" || name == "pwsh":
-		for i, arg := range args {
-			if strings.EqualFold(arg, "-command") || strings.EqualFold(arg, "-c") {
-				return rest(i)
+		return powershellCommand(args)
+	}
+	return nil
+}
+
+// powershellCommand returns what PowerShell runs: the words after -Command,
+// which can be abbreviated down to -c, or after its own options when
+// -Command is left out.
+func powershellCommand(args []string) []string {
+	abbreviates := func(arg, option string) bool {
+		return len(arg) >= 2 && strings.HasPrefix(option, arg)
+	}
+	for i := 0; i < len(args); i++ {
+		arg := strings.ToLower(args[i])
+		switch {
+		case !strings.HasPrefix(arg, "-"):
+			return []string{strings.Join(args[i:], " ")}
+		case abbreviates(arg, "-command"):
+			return []string{strings.Join(args[i+1:], " ")}
+		case abbreviates(arg, "-file"):
+			return nil // a script file and its arguments
+		default:
+			for _, option := range powershellValueOptions {
+				if abbreviates(arg, option) {
+					i++ // its value
+					break
+				}
 			}
 		}
 	}
@@ -332,12 +383,21 @@ func tokenize(line string) []token {
 		return strings.HasPrefix(string(s[i:min(i+len(prefix), len(s))]), prefix)
 	}
 
+	// Delimiters of the here-documents opened on the current line.
+	var heredocs []string
+
 	for i := 0; i < len(s); {
 		ch := s[i]
 		switch {
 		case ch == '\n':
 			push(operator, ";")
 			i++
+			for _, delimiter := range heredocs {
+				var body []token
+				body, i = heredocBody(s, i, delimiter)
+				tokens = append(tokens, body...)
+			}
+			heredocs = nil
 		case isBlank(ch):
 			i++
 		case ch == '#':
@@ -348,8 +408,23 @@ func tokenize(line string) []token {
 		case hasPrefix(i, "&&"), hasPrefix(i, "||"):
 			push(operator, string(s[i:i+2]))
 			i += 2
-		case hasPrefix(i, ">>"), hasPrefix(i, "<<"):
-			push(redirection, string(s[i:i+2]))
+		case hasPrefix(i, "<<<"):
+			push(redirection, "<<<")
+			i += 3
+		case hasPrefix(i, "<<"):
+			push(redirection, "<<")
+			var delimiter string
+			delimiter, i = heredocDelimiter(s, i+2)
+			push(word, delimiter)
+			heredocs = append(heredocs, delimiter)
+		case hasPrefix(i, "&>>"):
+			push(redirection, ">>")
+			i += 3
+		case hasPrefix(i, "&>"), hasPrefix(i, ">&"):
+			push(redirection, ">")
+			i += 2
+		case hasPrefix(i, ">>"):
+			push(redirection, ">>")
 			i += 2
 		case hasPrefix(i, ">|"):
 			push(redirection, ">")
@@ -363,16 +438,54 @@ func tokenize(line string) []token {
 		default:
 			r := wordReader{s: s, i: i}
 			r.read()
-			i = r.i
 			for _, inner := range r.substitutions {
 				push(substitution, inner)
 			}
-			if r.present {
+			// Digits right before a redirection, as in 2>file, name a file
+			// descriptor and are not a word of the command.
+			isDescriptor := r.i < len(s) && (s[r.i] == '>' || s[r.i] == '<') && isDigits(s[i:r.i])
+			i = r.i
+			if r.present && !isDescriptor {
 				tokens = append(tokens, token{kind: word, value: r.posix.String(), literal: r.windows.String()})
 			}
 		}
 	}
 	return tokens
+}
+
+// heredocBody reads the lines of a here-document, up to the line that holds
+// only its delimiter.
+//
+// The body is text for the command that receives it, but that command may be
+// a shell, so each line is still read as a command line. It is read on its
+// own: a quote opened in the body, such as an apostrophe, ends with its line
+// and cannot hide the commands that come after the here-document.
+func heredocBody(s []rune, i int, delimiter string) ([]token, int) {
+	var tokens []token
+	for i < len(s) {
+		end := i
+		for end < len(s) && s[end] != '\n' {
+			end++
+		}
+		line := string(s[i:end])
+		i = min(end+1, len(s))
+
+		if isHeredocEnd(line, delimiter) {
+			break
+		}
+		tokens = append(tokens, tokenize(line)...)
+		tokens = append(tokens, token{kind: operator, value: ";"})
+	}
+	return tokens, i
+}
+
+func isDigits(s []rune) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
 }
 
 // wordReader assembles one word from its adjacent parts: unquoted text,
@@ -413,14 +526,17 @@ func (r *wordReader) read() {
 			}
 			r.write(next)
 			r.i += 2
-		case ch == '\'':
+		case ch == '\'' && r.closes(r.i+1, '\'', false):
 			r.i++
 			r.singleQuoted()
-		case ch == '"':
+		case ch == '"' && r.closes(r.i+1, '"', true):
 			r.i++
 			r.doubleQuoted()
-		case ch == '$' && hasNext && (next == '\'' || next == '"'):
-			r.i++ // $'...' and $"...": the quoted part is read next
+		case ch == '$' && hasNext && next == '\'' && r.closes(r.i+2, '\'', true):
+			r.i += 2
+			r.ansiQuoted()
+		case ch == '$' && hasNext && next == '"' && r.closes(r.i+2, '"', true):
+			r.i++ // $"...": the quoted part is read next
 		case r.substitution():
 		case endsWord(ch):
 			return
@@ -450,9 +566,35 @@ func (r *wordReader) substitution() bool {
 	return true
 }
 
+// closes reports whether the quote opened just before position i is closed
+// later in the text.
+//
+// A quote that never closes is read as an ordinary character. Reading it as
+// the start of quoted text would turn the rest of the line into one word and
+// hide every command in it, and an apostrophe is common in text that is not
+// shell syntax: an unquoted Windows path, or a here-document nested where its
+// lines are not read one by one.
+func (r *wordReader) closes(i int, quote rune, escapes bool) bool {
+	return closingQuote(r.s, i, quote, escapes) < len(r.s)
+}
+
 func (r *wordReader) singleQuoted() {
 	r.present = true
 	for r.i < len(r.s) && r.s[r.i] != '\'' {
+		r.write(r.s[r.i])
+		r.i++
+	}
+	r.i++ // the closing quote
+}
+
+// ansiQuoted reads the body of $'...', where a backslash escapes the next
+// character, including a single quote.
+func (r *wordReader) ansiQuoted() {
+	r.present = true
+	for r.i < len(r.s) && r.s[r.i] != '\'' {
+		if r.s[r.i] == '\\' && r.i+1 < len(r.s) {
+			r.i++
+		}
 		r.write(r.s[r.i])
 		r.i++
 	}
@@ -497,22 +639,89 @@ func backticks(s []rune, i int) (string, int) {
 	return inner, i
 }
 
-// parenthesized reads the body of $( ... ), honoring nested parentheses.
+// parenthesized reads the body of $( ... ), honoring nested parentheses. A
+// parenthesis is text, and does not count, when it is escaped, quoted or in
+// the body of a here-document.
 func parenthesized(s []rune, i int) (string, int) {
-	var inner strings.Builder
+	start := i
+	var heredocs []string
 	for depth := 1; i < len(s); i++ {
-		switch s[i] {
-		case '(':
+		switch ch := s[i]; {
+		case ch == '\\':
+			i++
+		case ch == '\'' || ch == '"':
+			// A quote that never closes is text; see wordReader.closes.
+			if end := closingQuote(s, i+1, ch, ch == '"'); end < len(s) {
+				i = end
+			}
+		case ch == '<' && i+1 < len(s) && s[i+1] == '<' && (i+2 >= len(s) || s[i+2] != '<'):
+			var delimiter string
+			delimiter, i = heredocDelimiter(s, i+2)
+			heredocs = append(heredocs, delimiter)
+			i-- // the loop moves on to the character after the delimiter
+		case ch == '\n':
+			for _, delimiter := range heredocs {
+				i = skipHeredoc(s, i+1, delimiter) - 1
+			}
+			heredocs = nil
+		case ch == '(':
 			depth++
-		case ')':
+		case ch == ')':
 			depth--
+			if depth == 0 {
+				return string(s[start:i]), i + 1
+			}
 		}
-		if depth == 0 {
-			return inner.String(), i + 1
-		}
-		inner.WriteRune(s[i])
 	}
-	return inner.String(), i
+	return string(s[start:]), len(s)
+}
+
+// heredocDelimiter reads the word after << or <<-, without its quotes, and
+// returns it with the position that follows it.
+func heredocDelimiter(s []rune, i int) (string, int) {
+	if i < len(s) && s[i] == '-' {
+		i++
+	}
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	r := wordReader{s: s, i: i}
+	r.read()
+	return r.posix.String(), r.i
+}
+
+// skipHeredoc returns the position of the line break that ends the
+// here-document whose body starts at i, or the end of the text.
+func skipHeredoc(s []rune, i int, delimiter string) int {
+	for i < len(s) {
+		end := i
+		for end < len(s) && s[end] != '\n' {
+			end++
+		}
+		if isHeredocEnd(string(s[i:end]), delimiter) {
+			return end
+		}
+		i = end + 1
+	}
+	return len(s)
+}
+
+func isHeredocEnd(line, delimiter string) bool {
+	return strings.TrimRight(strings.TrimLeft(line, "\t"), "\r") == delimiter
+}
+
+// closingQuote returns the position of the quote that closes the one opened
+// just before i, or the end of the text when nothing closes it.
+func closingQuote(s []rune, i int, quote rune, escapes bool) int {
+	for ; i < len(s); i++ {
+		switch {
+		case escapes && s[i] == '\\':
+			i++
+		case s[i] == quote:
+			return i
+		}
+	}
+	return len(s)
 }
 
 func isBlank(r rune) bool {
