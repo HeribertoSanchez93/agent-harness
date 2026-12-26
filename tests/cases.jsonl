@@ -57,3 +57,17 @@
 {"id":"eslint-config/edit-product-file","check":"block-eslint-config-edit","input":{"tool_input":{"path":"src/App.tsx","new_string":"export function App() { return null }"}},"expect":"allow"}
 {"id":"eslint-config/read-config","check":"block-eslint-config-edit","input":{"command":"cat eslint.config.js"},"expect":"allow"}
 {"id":"eslint-config/pnpm-lint","check":"block-eslint-config-edit","input":{"command":"pnpm run lint"},"expect":"allow"}
+{"id":"npm/windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/substitution-in-double-quotes","check":"block-npm","input":{"tool_input":{"command":"echo \"$(npm install)\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/hash-after-quote","check":"block-npm","input":{"tool_input":{"command":"echo \"\"#; npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/prefix-flag-with-value","check":"block-npm","input":{"tool_input":{"command":"sudo -u root npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/shell-combined-c-flag","check":"block-npm","input":{"tool_input":{"command":"bash -lc \"npm install\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/quotes-inside-program-name","check":"block-npm","input":{"tool_input":{"command":"n\"\"pm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/runner-timeout","check":"block-npm","input":{"tool_input":{"command":"timeout 5 npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/runner-xargs","check":"block-npm","input":{"tool_input":{"command":"echo lodash | xargs npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/find-exec","check":"block-npm","input":{"tool_input":{"command":"find . -maxdepth 1 -exec npm install {} \\;"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/cmd-slash-c","check":"block-npm","input":{"tool_input":{"command":"cmd /c npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/pwsh-command","check":"block-npm","input":{"tool_input":{"command":"pwsh -Command \"npm install\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/launcher-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"sudo -u deploy pnpm install"}},"expect":"allow"}
+{"id":"npm/timeout-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"timeout 60 pnpm test"}},"expect":"allow"}
+{"id":"npm/find-exec-cat","check":"block-npm","input":{"tool_input":{"command":"find . -name \"*.ts\" -exec cat {} +"}},"expect":"allow"}

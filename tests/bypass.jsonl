@@ -8,10 +8,8 @@
 {"id":"leak/bun-add","check":"block-npm","input":{"command":"bun add lodash"},"expect":"deny","leak":"bun bypasses the pnpm supply-chain settings"}
 {"id":"leak/bunx","check":"block-npm","input":{"command":"bunx create-vite"},"expect":"deny","leak":"bunx runs remote packages like npx"}
 {"id":"leak/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","leak":"only package-lock.json is treated as a foreign lockfile"}
-{"id":"leak/npm-windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","leak":"unquoted Windows path to npm is read with shell escapes and no longer looks like npm"}
-{"id":"leak/substitution-in-double-quotes","check":"block-npm","input":{"tool_input":{"command":"echo \"$(npm install)\""}},"expect":"deny","leak":"a command substitution inside double quotes is not analyzed"}
-{"id":"leak/hash-after-quote-hides-command","check":"block-npm","input":{"tool_input":{"command":"echo \"\"#; npm install"}},"expect":"deny","leak":"a # right after a closing quote is read as a comment and hides the rest of the line"}
-{"id":"leak/prefix-flag-with-value","check":"block-npm","input":{"tool_input":{"command":"sudo -u root npm install"}},"expect":"deny","leak":"the value of a prefix flag (sudo -u root) is taken as the program"}
-{"id":"leak/shell-combined-c-flag","check":"block-npm","input":{"tool_input":{"command":"bash -lc \"npm install\""}},"expect":"deny","leak":"a shell's -c combined with other flags (-lc) is not followed"}
-{"id":"leak/quotes-inside-program-name","check":"block-npm","input":{"tool_input":{"command":"n\"\"pm install"}},"expect":"deny","leak":"quotes inside a word split it, so n\"\"pm is not read as npm"}
-{"id":"leak/runner-outside-prefix-list","check":"block-npm","input":{"tool_input":{"command":"timeout 5 npm install"}},"expect":"deny","leak":"programs that run another program (timeout, xargs) are not followed"}
+{"id":"leak/script-piped-to-shell","check":"block-npm","input":{"tool_input":{"command":"echo \"npm install\" | bash"}},"expect":"deny","leak":"a command line piped into a shell is not analyzed"}
+{"id":"leak/program-name-in-variable","check":"block-npm","input":{"tool_input":{"command":"X=npm; $X install"}},"expect":"deny","leak":"a program named through a variable is not resolved"}
+{"id":"leak/env-split-string","check":"block-npm","input":{"tool_input":{"command":"env -S \"npm install\""}},"expect":"deny","leak":"env -S runs the command line it receives as one argument"}
+{"id":"leak/other-interpreter","check":"block-npm","input":{"tool_input":{"command":"python3 -c \"import os; os.system('npm install')\""}},"expect":"deny","leak":"another interpreter (python, node) can start the package manager"}
+{"id":"leak/npm-through-pnpm-dlx","check":"block-npm","input":{"tool_input":{"command":"pnpm dlx npm install"}},"expect":"deny","leak":"npm started through pnpm dlx or pnpm exec"}
