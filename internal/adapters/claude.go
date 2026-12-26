@@ -31,6 +31,13 @@ func (ClaudeCode) Decode(input []byte) (checks.Action, error) {
 // flow. Answering with an explicit "allow" would skip the permission prompt
 // the user would otherwise get, and a check only ever has grounds to deny.
 func (ClaudeCode) Respond(_, stderr io.Writer, v checks.Verdict) int {
+	return blockWithExitCode(stderr, v)
+}
+
+// blockWithExitCode answers for the harnesses that read the decision from the
+// exit code: a denial is exit code 2 with the reason on stderr, and an
+// allowed action is exit code 0 with no output.
+func blockWithExitCode(stderr io.Writer, v checks.Verdict) int {
 	if !v.Deny {
 		return 0
 	}

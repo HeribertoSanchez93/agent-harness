@@ -284,7 +284,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
 | [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
-| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) y `claude-code` |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code` y `gemini` |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
 Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
@@ -302,6 +302,7 @@ La misma regla responde en el formato que cada arnés entiende. `--from` elige e
 |----------|-------|---------|----------|
 | `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
 | `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
+| `gemini` | Gemini CLI (`BeforeTool`) | Salida 2 y el motivo en stderr, que el agente recibe como error de la herramienta | Salida 0 sin ninguna respuesta |
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
@@ -327,6 +328,23 @@ Así se declara una regla en `.claude/settings.json` (todavía no lo instala `ap
   }
 }
 ```
+
+En Gemini CLI la regla se declara en `.gemini/settings.json`, con los nombres de sus herramientas (`run_shell_command`, `write_file`, `replace`):
+
+```json
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [{ "name": "pnpm-only", "type": "command", "command": "harness check pnpm-only --from gemini" }]
+      }
+    ]
+  }
+}
+```
+
+El adaptador de Gemini CLI sigue su documentación y pasa la tabla de casos, pero **no se ha probado dentro de Gemini CLI**. Queda por comprobar en vivo que una salida 0 sin respuesta se toma como "sin decisión". Gemini CLI trata cualquier otro código de salida como un aviso y continúa, así que tiene el mismo límite que Claude Code si el binario no está instalado.
 
 `tests/cases.jsonl` y `tests/bypass.jsonl` se ejecutan contra los scripts bash y contra el binario con cada adaptador: una regla da el mismo veredicto en todos.
 

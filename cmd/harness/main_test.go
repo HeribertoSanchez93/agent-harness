@@ -100,6 +100,42 @@ func TestCheckAnswersInTheClaudeCodeFormat(t *testing.T) {
 	}
 }
 
+// Gemini CLI blocks on exit code 2 and reads the reason from stderr. With exit
+// code 0 it parses stdout as JSON, so an allowed action answers nothing.
+func TestCheckAnswersInTheGeminiFormat(t *testing.T) {
+	tests := []struct {
+		name     string
+		check    string
+		stdin    string
+		wantCode int
+	}{
+		{"allowed command", "pnpm-only", `{"tool_name":"run_shell_command","tool_input":{"command":"pnpm install"}}`, 0},
+		{"denied command", "pnpm-only", `{"tool_name":"run_shell_command","tool_input":{"command":"npm install"}}`, 2},
+		{"denied write", "use-effect", `{"tool_name":"write_file","tool_input":{"file_path":"/repo/src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"denied replace", "lint-config", `{"tool_name":"replace","tool_input":{"file_path":"eslint.config.js","instruction":"relax a rule","old_string":"error","new_string":"off"}}`, 2},
+		{"allowed replace that only mentions the rule", "use-effect", `{"tool_name":"replace","tool_input":{"file_path":"src/App.tsx","instruction":"remove the useEffect","old_string":"a","new_string":"b"}}`, 0},
+		{"empty input", "pnpm-only", "", 2},
+		{"malformed input", "use-effect", "{broken", 2},
+		{"tool input that is not an object", "pnpm-only", `{"tool_input":"x"}`, 2},
+		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runHarness(t, tt.stdin, "check", tt.check, "--from", "gemini")
+			if got.code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d\nstderr: %s", got.code, tt.wantCode, got.stderr)
+			}
+			if got.stdout != "" {
+				t.Errorf("stdout = %q, want nothing", got.stdout)
+			}
+			if denied := tt.wantCode == 2; denied != (strings.TrimSpace(got.stderr) != "") {
+				t.Errorf("stderr = %q; a denial needs a reason and an allowed action none", got.stderr)
+			}
+		})
+	}
+}
+
 func TestFlagSpellingsAndPositions(t *testing.T) {
 	stdin := `{"tool_input":{"command":"npm install"}}`
 	for _, args := range [][]string{

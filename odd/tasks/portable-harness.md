@@ -1,7 +1,7 @@
 # portable-harness
 
 Objetivo: que las reglas y cercas de agent-harness se cumplan igual en cualquier arnés (Cursor / Grok Build, Claude Code, Codex, Gemini CLI). Diseño completo: `docs/propuesta-portabilidad.md`.
-Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, fusionada en el PR 15) · `feature/close-leaks` (fase 3, fusionada en el PR 16) · `feature/claude-adapter` (fase 4, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
+Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, fusionada en el PR 15) · `feature/close-leaks` (fase 3, fusionada en el PR 16) · `feature/claude-adapter` (fase 4, fusionada en el PR 17) · `feature/gemini-adapter` (fase 5, Gemini CLI) · `feature/codex-adapter` (fase 5, Codex, en el worktree de Codex). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
 
 ## Specs
 
@@ -33,7 +33,14 @@ Fase 4 (adaptador Claude Code, fila 4 de la sección 10 de la propuesta):
 - **S17** (suposición) Permitir es no decidir: salida 0 sin respuesta, para no quitarle al usuario la pregunta de confirmación de Claude Code (corregido en L29).
 - **S18** (suposición) Esta fase no instala `.claude/settings.json` en los proyectos destino: el binario todavía no se distribuye (igual que S9 y S13). El README muestra cómo se declara.
 
-Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
+Fase 5 (adaptadores Codex y Gemini CLI):
+
+- **S19** `harness check <nombre> --from gemini` da, para cada fila de `cases.jsonl` y de `bypass.jsonl`, el mismo veredicto que los otros adaptadores.
+- **S20** Contrato de Gemini CLI (`BeforeTool`, según su documentación consultada el 2026-12-25): denegar es salida 2 con el motivo en stderr. Lo que no se puede evaluar = salida 2.
+- **S21** (suposición, sin probar en vivo) Permitir es salida 0 sin respuesta; no se emite `{"decision":"allow"}`.
+- **S22** El adaptador de Codex lo escribe y valida Codex en su worktree, con el encargo de `CODEX_TASK.md`; no forma parte de la rama de Gemini.
+
+Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
 
 ## Tasks
 
@@ -54,6 +61,9 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - [x] **T15** (S15–S17) Adaptador `claude-code`; los adaptadores pueden responder por stderr — inline — RED: `undefined: ClaudeCode`; GREEN: pruebas de `internal/adapters` y `cmd/harness`
 - [x] **T16** (S15) La tabla de casos corre contra el adaptador como tercer ejecutor — inline — 186 casos y 11 fugas iguales en `bash`, `go` y `claude-code`
 - [x] **T17** (S16–S18) README al día — inline
+- [x] **T18** (S19–S21) Adaptador `gemini`, cuarto ejecutor de la tabla — inline — RED: `undefined: Gemini`; GREEN: `bash tests/run.sh` en 0
+- [ ] **T19** (S22) Adaptador `codex` — delegado a Codex en su worktree — pendiente
+- [ ] **T20** (S21) Probar el adaptador dentro de Gemini CLI — aplazado: Gemini CLI no tiene sesión iniciada en esta máquina
 
 ## Log
 
@@ -87,3 +97,6 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - **L28** (2026-12-25) Decisiones de la fase 4: se deniega con salida 2 y stderr, no con el JSON `hookSpecificOutput`, porque es el mecanismo que no depende de que Claude Code interprete stdout; permitir no emite nada (S17). La interfaz `Adapter.Respond` recibe stdout y stderr. La lectura de la entrada es común a los dos adaptadores; se añaden `notebook_path` y `new_source` (`NotebookEdit`), que también amplían lo que lee el adaptador de Cursor. Riesgo conocido: Claude Code no bloquea si el hook falla con un código distinto de 2 (binario ausente). Evidencia: `bash tests/run.sh` en 0; 186 casos y 11 fugas con el mismo veredicto en los tres ejecutores.
 - **L29** (2026-12-25) Verificación independiente de `877717e`: S15–S18 correctas (197 filas con el mismo veredicto en ambos adaptadores, 109 sondas del contrato, sin regresión en el adaptador de Cursor salvo `NotebookEdit`, que ahora se lee). Un hallazgo bloqueante, solo de documentación: se afirmaba que responder `allow` se saltaría las reglas `deny` del usuario. Comprobado en la documentación de Claude Code: `allow` solo omite la pregunta de confirmación; las reglas `deny` y `ask` se evalúan igual. Corregidos README, comentario y S17; también que la salida 2 no es la única forma de bloquear. Pendientes anotados, anteriores a esta fase: el analizador tarda de forma cuadrática con miles de here-documents sin cerrar (4000 en 1,2 s, 30000 no termina en 20 s; si supera el tiempo límite del hook, Claude Code no bloquea); `useEffect` en `SRC\\App.tsx` se permite; un `Edit` que solo quita un `useEffect` se deniega; `{}` y un `command` que no es texto se permiten.
 - **L30** (2026-12-25) Revisión nativa de la fase 4 (lentes riesgo y fiabilidad), con consentimiento del usuario: aprobada sin hallazgos bloqueantes. Avisos atendidos con pruebas: rutas absolutas, que es como las envía Claude Code (POSIX y Windows: se deniegan y permiten igual que las relativas), y los nombres de `NotebookEdit` en el adaptador de Cursor. Los fallos de argumentos ya terminaban en salida 2 (`TestUnusableInvocationIsDenied`). Pendiente anotado: una ruta absoluta cuyo directorio padre se llame `src` o `app` (por ejemplo `/home/app/proyecto/docs/x.tsx`) cuenta como código de producto, porque no se usa el `cwd` para relativizarla.
+- **L31** (2026-12-25) Petición del usuario: "espera, si ya van los adaptadores, deja en ese archivo para codex lo que debe de implementar, ahora le digo para que lo haga en su worktree, por lo pronto en tu worktree hazlo pero solo para gemini". El PR 17 (fase 4) quedó fusionado en `develop` (`23ac4ee`). Se reescribió `CODEX_TASK.md` en `E:\\agent-harness-worktrees\\codex-evidence` con el encargo del adaptador; no se tocó la rama ni los archivos sin seguimiento de ese worktree.
+- **L32** (2026-12-25) Adaptador de Gemini CLI: comparte con Claude Code la respuesta por código de salida (`blockWithExitCode`). El argumento `instruction` de `replace` no se lee como contenido: describe el cambio y daría falsas denegaciones. Para no chocar con la rama de Codex, no se renombran funciones compartidas de `tests/conformance_test.go`. Límite: validado contra la documentación y la tabla de casos, no dentro de Gemini CLI (instalado en la máquina, versión 0.41.2).
+- **L33** (2026-12-25) Prueba en vivo de Gemini CLI: autorizada por el usuario, no se pudo ejecutar porque Gemini CLI 0.41.2 no tiene método de autenticación configurado. Decisión del usuario: "dejalo asi, ya que tenga cuenta de gemini lo probamos, pasemos a lo siguiente". Queda pendiente T20. Para repetirla: un proyecto temporal con `.gemini/settings.json` que declare `harness check pnpm-only --from gemini` en `run_shell_command` y `use-effect` en `write_file|replace`, y pedirle a Gemini un comando permitido y uno prohibido con `gemini --skip-trust --approval-mode yolo -p`.
