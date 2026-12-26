@@ -481,3 +481,7 @@ Límites:
 - Reglas **universales** → solo [base/AGENTS.md](base/AGENTS.md).
 - Reglas y hooks **por tecnología** → `stacks/<stack>/` (README + hooks deterministas + `AGENTS.md`).
 - Nuevos hooks: mantener fail-closed, añadir sus casos en `tests/cases.jsonl`, documentar en el **README del stack** y actualizar la [tabla de índice](#stacks--índice-de-documentación) si cambia el mapa global.
+
+## Licencia
+
+[Apache License 2.0](LICENSE). Se puede usar, modificar y redistribuir, también con fines comerciales. Quien redistribuya el código o un derivado debe conservar el aviso de copyright y el archivo [NOTICE](NOTICE), que da crédito a este repositorio.
