@@ -348,6 +348,39 @@ El adaptador de Gemini CLI sigue su documentación y pasa la tabla de casos, per
 
 `tests/cases.jsonl` y `tests/bypass.jsonl` se ejecutan contra los scripts bash y contra el binario con cada adaptador: una regla da el mismo veredicto en todos.
 
+### Instalar en un proyecto: `harness apply`
+
+Un solo comando deja el proyecto protegido en todos los arneses, sin elegir uno a mano:
+
+```bash
+go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest
+harness apply react node postgres ../mi-proyecto
+```
+
+| Qué instala | Dónde |
+|-------------|-------|
+| Las reglas (base + cada stack) | `AGENTS.md`, que leen Cursor, Grok Build y Codex |
+| Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
+| Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
+| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
+| Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
+
+Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
+
+| Opción | Efecto |
+|--------|--------|
+| `--harness claude-code,gemini` | Instala solo esos arneses. Sin la opción se instalan todos |
+| `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
+
+Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/` y el flujo de CI sí se sobrescriben, igual que con el script anterior.
+
+Límites conocidos:
+
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea, pero Claude Code y Gemini CLI siguen adelante sin bloquear.
+- Codex todavía no se instala: su adaptador está en desarrollo.
+- Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
+- `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.
+
 **Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
