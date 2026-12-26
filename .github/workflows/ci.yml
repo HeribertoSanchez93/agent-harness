@@ -8,7 +8,15 @@ on:
 
 jobs:
   validate:
-    runs-on: ubuntu-latest
+    # The checks must give the same verdict on every system the harness runs on.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - name: Checkout
         uses: actions/checkout@v4
