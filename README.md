@@ -141,13 +141,19 @@ agent-harness/
 │   ├── postgres/
 │   ├── python/
 │   └── java/
+├── cmd/harness/             # comando único en Go: harness check
+├── internal/
+│   ├── checks/              # la decisión, una sola copia
+│   ├── shell/               # qué ejecuta una línea de shell
+│   └── adapters/            # entrada y respuesta por arnés
 ├── .github/workflows/ci.yml
 ├── scripts/
 │   └── apply-harness.sh
 └── tests/
     ├── cases.jsonl          # acción → veredicto esperado
     ├── bypass.jsonl         # fugas conocidas
-    ├── conformance_test.go  # ejecuta ambas tablas contra los hooks
+    ├── conformance_test.go  # ambas tablas contra bash y contra el binario
+    ├── parity_test.go       # bash y Go coinciden fuera de las tablas
     ├── scenarios.sh         # apply-harness.sh de extremo a extremo
     └── run.sh               # punto de entrada único
 ```
@@ -235,9 +241,12 @@ Las pruebas viven en [`tests/`](tests/) y se ejecutan igual en local y en CI:
 bash tests/run.sh   # requiere bash, git, node y go
 ```
 
+Cada fila de las tablas se ejecuta dos veces: contra los scripts bash que hoy se instalan en los proyectos y contra el binario en Go que los va a reemplazar. Los dos deben dar el mismo veredicto.
+
 | Archivo | Qué comprueba |
 |---------|---------------|
 | [`tests/cases.jsonl`](tests/cases.jsonl) | Tabla de casos: cada línea es una acción del agente y el veredicto (`allow` / `deny`) que el hook debe devolver |
+| [`tests/parity_test.go`](tests/parity_test.go) | Acciones fuera de las tablas: el binario nunca permite lo que los scripts deniegan, y las diferencias deliberadas quedan marcadas |
 | [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten |
 | [`tests/scenarios.sh`](tests/scenarios.sh) | `bash -n` en scripts, `post-edit-lint.sh` y `apply-harness.sh` de extremo a extremo (fusión de `hooks.json`, conservación de `eslint.config.js`, `core.hooksPath`) |
 
@@ -247,7 +256,33 @@ Filtrar comandos de shell con expresiones regulares no es completo. Las fugas de
 
 Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**.
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**, en Linux, macOS y Windows.
+
+### Checks en Go (`harness check`)
+
+La lógica de los cuatro hooks de permiso existe una sola vez, en Go, sin depender de Node ni de Python:
+
+```bash
+go build -o harness ./cmd/harness
+echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from cursor
+# {"permission":"deny","user_message":"...","agent_message":"..."}
+```
+
+| Check | Script que reemplaza | Qué impide |
+|-------|----------------------|------------|
+| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en `src/` y `app/`; editar zonas del harness |
+| `pnpm-only` | `block-npm.sh` | `npm`, `npx` y `package-lock.json` |
+| `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
+| `shell-bypass` | `block-shell-bypass.sh` | `--no-verify`, `core.hooksPath`, escribir por shell en zonas protegidas o en código de producto |
+
+| Carpeta | Responsabilidad |
+|---------|-----------------|
+| [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
+| [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c` y `eval` |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) |
+| [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
+
+**Estado:** los proyectos destino siguen usando los scripts bash. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 

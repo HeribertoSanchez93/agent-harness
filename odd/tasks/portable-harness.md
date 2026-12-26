@@ -1,7 +1,7 @@
 # portable-harness
 
 Objetivo: que las reglas y cercas de agent-harness se cumplan igual en cualquier arnés (Cursor / Grok Build, Claude Code, Codex, Gemini CLI). Diseño completo: `docs/propuesta-portabilidad.md`.
-Rama: `feature/conformance-tests` (fase 1). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
+Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
 
 ## Specs
 
@@ -10,14 +10,26 @@ Rama: `feature/conformance-tests` (fase 1). Entrega: `ask-on-risk`, un PR por fa
 - **S3** CI ejecuta el mismo punto de entrada que el uso local.
 - **S4** Sin cambios de comportamiento en hooks ni en `apply-harness.sh` durante la fase 1.
 
-Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 2 checks en Go + adaptador Cursor · 3 cierre de fugas · 4 adaptador Claude Code · 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
+Fase 2 (checks en Go + adaptador Cursor):
+
+- **S5** Los cuatro checks (`use-effect`, `pnpm-only`, `lint-config`, `shell-bypass`) existen una sola vez, en Go, en `internal/checks`, sin depender de Node ni de Python.
+- **S6** `harness check <nombre> --from cursor` lee por stdin el JSON de Cursor y responde con su contrato: `{"permission":"allow"|"deny"}` con salida 0. Entrada vacía, JSON inválido, check desconocido o adaptador desconocido = denegar.
+- **S7** "La tabla de casos da el mismo veredicto que los scripts actuales": cada fila de `cases.jsonl` y de `bypass.jsonl` se ejecuta contra los scripts bash y contra el binario. Las fugas conocidas deben seguir reproduciéndose en ambos; se cierran en la fase 3.
+- **S8** "en macOS, Linux y Windows": el CI ejecuta la suite en los tres sistemas.
+- **S9** (suposición) Los hooks instalados y `apply-harness.sh` no cambian en esta fase: el binario todavía no se distribuye, así que los proyectos destino siguen usando los scripts bash. `post-edit-lint.sh` no es un check de permiso y queda fuera.
+
+Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 3 cierre de fugas · 4 adaptador Claude Code · 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
 
 ## Tasks
 
 - [x] **T1** (S1, S2, S4) Tablas `cases.jsonl` (59) y `bypass.jsonl` (10) + corredor en Go — inline — commit: ver L3
 - [x] **T2** (S1, S4) Escenarios de `apply-harness.sh` y `post-edit-lint.sh` en `tests/scenarios.sh` — inline — commit: ver L3
 - [x] **T3** (S3) CI llama a `./tests/run.sh` — inline — commit: ver L3
-- [ ] **T4** (S3) Confirmar la ejecución en GitHub Actions (Linux) tras el push — pendiente de decisión del usuario
+- [x] **T4** (S3) Ejecución en GitHub Actions (Linux) confirmada en el PR 14 — commit `9dbd985`
+- [x] **T5** (S6, S7) Corredor de conformidad contra el binario, junto al de bash — inline — commit `a316985`
+- [x] **T6** (S5, S6) Analizador de shell, checks, adaptador Cursor y `cmd/harness` — inline — commit `5ae836d`
+- [ ] **T7** (S8) CI en los tres sistemas — inline — commit `da3e3b2`; pendiente de confirmar en GitHub Actions tras el push
+- [x] **T8** (S5–S9) README al día — inline — commit de documentación siguiente a `da3e3b2`
 
 ## Log
 
@@ -26,3 +38,10 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - **L3** (2026-12-25) Fase 1 implementada en un commit de trabajo en `feature/conformance-tests`. Evidencia en Windows (Git Bash, go1.27, node 24): `./tests/run.sh` termina en 0; 59 casos pasan; las 10 fugas se reproducen; al invertir un caso y al cerrar una fuga a mano la suite falla, como se espera. No existe rama `develop` en el remoto, así que la rama parte de `main`.
 - **L4** (2026-12-25) Ruta: todo inline (un solo cambio comprendido). Riesgo: ítem 5 (se modifica el workflow de CI); la ejecución en Linux no está verificada hasta el push (T4).
 - **L5** (2026-12-25) Se añade `.gitattributes` para forzar finales de línea LF en scripts y tablas; necesario para que las pruebas sean reproducibles en Windows.
+- **L6** (2026-12-25) Fase 1 revisada (dos rondas aprobadas), publicada en el PR 14 y fusionada en `main` (`6b5283f`). CI en Linux en verde sobre `9dbd985`. Se añadió el commit `9dbd985` con el esquema estricto de las tablas.
+- **L7** (2026-12-25, usuario) "el pr 1 ya quedo, empecemos con eso de la rama de develop y la fase dos de go"
+- **L8** (2026-12-25) Se crea `develop` desde `main` y se publica. Ruta de la fase 2: inline; los cuatro checks comparten el adaptador y el analizador de shell, así que no son unidades independientes. Previsión: unas 700 líneas, por encima de 400; la estrategia de entrega se decide al publicar.
+- **L9** (2026-12-25) Decisiones de diseño de la fase 2: (a) un solo analizador de shell para `pnpm-only` y `lint-config`, tomando el más completo de los dos scripts (subshells, comillas invertidas, `bash -c`, `eval`, prefijos como `sudo` o `env`); (b) el adaptador reúne todas las rutas que nombra la herramienta y todos los checks las ven. Ambas cosas pueden hacer al binario más estricto que los scripts en casos que no están en las tablas, nunca más permisivo en los casos registrados.
+- **L10** (2026-12-25) Fase 2 implementada. Evidencia en Windows (Git Bash, go1.27, node 24): RED observado (la suite fallaba al no existir `cmd/harness`); después `go test ./...` en verde: 59 casos y 11 fugas con el mismo veredicto en bash y en Go, más 57 entradas de paridad fuera de las tablas. Mutación: cambiar `npx` en `pnpm-only` hizo fallar 3 casos del corredor Go; restaurado.
+- **L11** (2026-12-25) Fuga nueva encontrada al escribir las pruebas del analizador y registrada en `bypass.jsonl` (ahora 11): una ruta de Windows a npm sin comillas (`C:\tools\npm.cmd install`) se lee con escapes de shell y deja de parecer npm. Se reproduce igual en los scripts y en Go; se cierra en la fase 3.
+- **L12** (2026-12-25) Diferencias deliberadas donde Go es más estricto que los scripts, fijadas con `goStricter` en `tests/parity_test.go`: rutas anidadas en `edits` y `files`, la clave `targetFile`, y en `lint-config` los prefijos (`sudo`, `env`), `bash -c` y las comillas invertidas. Riesgo: ítem 5 (el CI pasa a tres sistemas; macOS y Windows en GitHub Actions sin verificar hasta el push).
