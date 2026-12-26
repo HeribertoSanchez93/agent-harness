@@ -16,8 +16,8 @@ import (
 type Cursor struct{}
 
 var (
-	pathKeys    = []string{"path", "file_path", "filePath", "target_file", "targetFile"}
-	contentKeys = []string{"contents", "content", "new_string", "old_string", "instructions"}
+	pathKeys    = []string{"path", "file_path", "filePath", "target_file", "targetFile", "notebook_path"}
+	contentKeys = []string{"contents", "content", "new_string", "old_string", "instructions", "new_source"}
 	commandKeys = []string{"command", "shell_command", "cmd"}
 )
 
@@ -25,6 +25,13 @@ type object = map[string]any
 
 // Decode accepts the tool input either under "tool_input" or at the top level.
 func (Cursor) Decode(input []byte) (checks.Action, error) {
+	return decode(input)
+}
+
+// decode reads a hook input whose tool arguments are a JSON object, under
+// "tool_input" or at the top level. The harnesses name those arguments
+// differently; every known name is read.
+func decode(input []byte) (checks.Action, error) {
 	if len(bytes.TrimSpace(input)) == 0 {
 		return checks.Action{}, errors.New("entrada JSON vacía")
 	}
@@ -143,7 +150,7 @@ type cursorResponse struct {
 
 // Respond returns exit code 0, because Cursor reads the decision from stdout.
 // The only exception is a response that could not be written.
-func (Cursor) Respond(w io.Writer, v checks.Verdict) int {
+func (Cursor) Respond(w, _ io.Writer, v checks.Verdict) int {
 	response := cursorResponse{Permission: "allow"}
 	if v.Deny {
 		response = cursorResponse{Permission: "deny", UserMessage: v.UserMessage, AgentMessage: v.AgentMessage}

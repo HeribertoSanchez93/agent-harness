@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"testing"
 
@@ -103,7 +104,7 @@ func TestCursorRespond(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if code := (Cursor{}).Respond(&out, tt.verdict); code != 0 {
+			if code := (Cursor{}).Respond(&out, io.Discard, tt.verdict); code != 0 {
 				t.Errorf("exit code = %d, want 0", code)
 			}
 			if out.String() != tt.want {

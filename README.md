@@ -284,7 +284,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
 | [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
-| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) y `claude-code` |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
 Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
@@ -293,6 +293,42 @@ Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las 
 ./harness check use-effect --from cursor --product-dirs src,app,components
 ./harness check shell-bypass --from cursor --product-dirs src,app,components
 ```
+
+#### Un adaptador por arnés
+
+La misma regla responde en el formato que cada arnés entiende. `--from` elige el adaptador:
+
+| `--from` | Arnés | Denegar | Permitir |
+|----------|-------|---------|----------|
+| `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
+| `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
+
+```bash
+echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
+# stderr: Bloqueado: npm, npx, yarn y bun están prohibidos...
+# código de salida: 2
+```
+
+En Claude Code, permitir es **no decidir**: el hook no responde y la acción sigue por los permisos que el usuario tenga configurados. Responder `allow` se saltaría esas reglas, y un check solo tiene motivos para denegar.
+
+Claude Code solo bloquea con la salida 2. Un hook que falla con otro código, por ejemplo porque el binario no está instalado, **no bloquea**. Por eso el comando convierte en salida 2 todo lo que no puede evaluar; lo que queda fuera de su alcance es que el binario exista en la máquina.
+
+Así se declara una regla en `.claude/settings.json` (todavía no lo instala `apply-harness.sh`; es la fase 6):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "harness check pnpm-only --from claude-code" }]
+      }
+    ]
+  }
+}
+```
+
+`tests/cases.jsonl` y `tests/bypass.jsonl` se ejecutan contra los scripts bash y contra el binario con cada adaptador: una regla da el mismo veredicto en todos.
 
 **Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
