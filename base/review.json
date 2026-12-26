@@ -1,0 +1,4 @@
+[
+  { "id": "base/delivery-gate", "rule": "Lint, build, typecheck y pruebas del stack terminan con 0 errores antes de la entrega." },
+  { "id": "base/agreed-scope", "rule": "El cambio no sale del alcance que aprobó la persona." }
+]

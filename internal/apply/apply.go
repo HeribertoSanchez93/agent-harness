@@ -60,6 +60,14 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	roles, err := readRoles(files)
+	if err != nil {
+		return err
+	}
+	reviewRules, err := readReviewRules(files, opts.Stacks)
+	if err != nil {
+		return err
+	}
 
 	// Each harness reads its existing configuration before anything is
 	// written, so a file that cannot be read stops the whole installation.
@@ -79,6 +87,10 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(out, "  AGENTS.md")
+	if err := writeReviewRules(opts.Target, reviewRules); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "  %s\n", reviewRulesFile)
 	gitHooks := false
 	for _, stack := range opts.Stacks {
 		installed, err := copyTemplates(files, stack, opts, out)
@@ -92,6 +104,12 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "  hooks: %s\n", installers[i].name)
+		if err := writeRoles(opts.Target, installers[i].agents, roles); err != nil {
+			return err
+		}
+		if len(roles) > 0 {
+			fmt.Fprintf(out, "  roles: %s/\n", installers[i].agents)
+		}
 	}
 	if gitHooks {
 		useGitHooks(opts.Target, out)
