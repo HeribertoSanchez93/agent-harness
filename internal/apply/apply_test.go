@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/HeribertoSanchez93/agent-harness/internal/adapters"
 	"github.com/HeribertoSanchez93/agent-harness/internal/checks"
@@ -473,6 +474,48 @@ func TestApplyKeepsTheGitHooksTheProjectAlreadyUses(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), ".husky") {
 		t.Errorf("the output does not say the hooks path was kept: %s", out.String())
+	}
+}
+
+// A misspelled key in a stack's checks file would install no hooks and still
+// report success.
+func TestApplyRejectsAStackChecksFileItDoesNotUnderstand(t *testing.T) {
+	for name, checksFile := range map[string]string{
+		"misspelled key": `{"shel":["pnpm-only"]}`,
+		"unknown check":  `{"shell":["no-such-check"]}`,
+		"not an object":  `["pnpm-only"]`,
+		"trailing text":  `{"shell":[]} {}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := fstest.MapFS{
+				"base/AGENTS.md":          {Data: []byte("# base\n")},
+				"stacks/demo/AGENTS.md":   {Data: []byte("# demo\n")},
+				"stacks/demo/checks.json": {Data: []byte(checksFile)},
+			}
+			target := filepath.Join(t.TempDir(), "project")
+			err := Run(files, Options{Stacks: []string{"demo"}, Target: target}, &bytes.Buffer{})
+			if err == nil || !strings.Contains(err.Error(), "checks.json") {
+				t.Errorf("error = %v, want one that names checks.json", err)
+			}
+			if exists(target) {
+				t.Error("the project directory was created")
+			}
+		})
+	}
+}
+
+// Git hooks the project already had are not switched on by a stack that
+// installs none.
+func TestApplyOnlyActivatesTheGitHooksItInstalled(t *testing.T) {
+	target := t.TempDir()
+	if out, err := exec.Command("git", "-C", target, "init", "-q").CombinedOutput(); err != nil {
+		t.Skipf("git is not usable here: %v: %s", err, out)
+	}
+	write(t, "#!/bin/sh\nexit 1\n", target, ".githooks", "pre-commit")
+
+	mustRun(t, target, Options{Stacks: []string{"node"}})
+	if out, _ := exec.Command("git", "-C", target, "config", "--local", "--get", "core.hooksPath").Output(); strings.TrimSpace(string(out)) != "" {
+		t.Errorf("core.hooksPath = %q, want it unset", strings.TrimSpace(string(out)))
 	}
 }
 
