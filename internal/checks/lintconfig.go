@@ -37,7 +37,7 @@ func LintConfig(a Action, _ Settings) Verdict {
 		"Política React/Node: la config del linter es zona protegida. No debilites, desactives ni pises eslint.config.js|mjs|cjs|ts ni .eslintrc* para hacer pasar un check. Pide aprobación explícita del equipo si hace falta cambiar reglas.",
 	)
 
-	if anyOf(a.Paths, isLintConfig) {
+	if anyOf(a.Paths(), isLintConfig) {
 		return denyEdit
 	}
 

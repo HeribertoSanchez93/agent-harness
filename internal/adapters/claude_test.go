@@ -23,22 +23,22 @@ func TestClaudeCodeDecode(t *testing.T) {
 		{
 			"Write",
 			`{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"src/App.tsx","content":"useEffect(() => {})"}}`,
-			checks.Action{Paths: []string{"src/App.tsx"}, Content: "useEffect(() => {})"},
+			checks.Edit("useEffect(() => {})", "src/App.tsx"),
 		},
 		{
 			"Edit",
 			`{"tool_name":"Edit","tool_input":{"file_path":"src/App.tsx","old_string":"a","new_string":"b"}}`,
-			checks.Action{Paths: []string{"src/App.tsx"}, Content: "b\na"},
+			checks.Edit("b\na", "src/App.tsx"),
 		},
 		{
 			"MultiEdit",
 			`{"tool_name":"MultiEdit","tool_input":{"file_path":"src/App.tsx","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c","new_string":"d"}]}}`,
-			checks.Action{Paths: []string{"src/App.tsx"}, Content: "b\na\nd\nc"},
+			checks.Edit("b\na\nd\nc", "src/App.tsx"),
 		},
 		{
 			"NotebookEdit",
 			`{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"src/demo.ipynb","new_source":"useEffect()"}}`,
-			checks.Action{Paths: []string{"src/demo.ipynb"}, Content: "useEffect()"},
+			checks.Edit("useEffect()", "src/demo.ipynb"),
 		},
 	}
 

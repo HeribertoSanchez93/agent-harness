@@ -18,22 +18,22 @@ func TestCursorDecode(t *testing.T) {
 		{
 			name:  "write under tool_input",
 			input: `{"tool_input":{"file_path":"src/App.tsx","content":"const a = 1"}}`,
-			want:  checks.Action{Paths: []string{"src/App.tsx"}, Content: "const a = 1"},
+			want:  checks.Edit("const a = 1", "src/App.tsx"),
 		},
 		{
 			name:  "arguments at the top level",
 			input: `{"path":"src/App.tsx","new_string":"a","old_string":"b"}`,
-			want:  checks.Action{Paths: []string{"src/App.tsx"}, Content: "a\nb"},
+			want:  checks.Edit("a\nb", "src/App.tsx"),
 		},
 		{
 			name:  "multi edit collects nested paths and text",
 			input: `{"tool_input":{"edits":[{"path":"a.ts","new_string":"x","old_string":"y"},{"target_file":"b.ts"}]}}`,
-			want:  checks.Action{Paths: []string{"a.ts", "b.ts"}, Content: "x\ny"},
+			want:  checks.Edit("x\ny", "a.ts", "b.ts"),
 		},
 		{
 			name:  "files as strings and objects",
 			input: `{"tool_input":{"files":["a.ts",{"filePath":"b.ts"},7]}}`,
-			want:  checks.Action{Paths: []string{"a.ts", "b.ts"}},
+			want:  checks.Edit("", "a.ts", "b.ts"),
 		},
 		{
 			name:  "shell command",
@@ -53,7 +53,7 @@ func TestCursorDecode(t *testing.T) {
 		{
 			name:  "null tool_input falls back to the top level",
 			input: `{"tool_input":null,"path":"src/App.tsx"}`,
-			want:  checks.Action{Paths: []string{"src/App.tsx"}},
+			want:  checks.Edit("", "src/App.tsx"),
 		},
 		{
 			name:  "non-string values are ignored",
@@ -120,7 +120,7 @@ func TestCursorDecodeReadsNotebookEdits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Paths) != 1 || got.Paths[0] != "src/demo.ipynb" || got.Content != "useEffect()" {
+	if want := checks.Edit("useEffect()", "src/demo.ipynb"); !reflect.DeepEqual(got, want) {
 		t.Errorf("action = %+v, want the notebook path and its new source", got)
 	}
 }

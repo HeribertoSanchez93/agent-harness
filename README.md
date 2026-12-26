@@ -368,6 +368,8 @@ Cuando el binario esté en la rama principal bastará con `go install github.com
 | Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
 | Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
 
+Una regla recibe la acción como una lista de archivos, cada uno con su propio texto, y el comando de shell. El texto solo existe junto a su ruta: una acción que cambia varios archivos a la vez (un parche) se juzga archivo por archivo, y una prueba recorre todas las reglas registradas para comprobarlo. Una regla nueva queda cubierta por esa prueba sin escribir nada más.
+
 Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
 
 | Opción | Efecto |

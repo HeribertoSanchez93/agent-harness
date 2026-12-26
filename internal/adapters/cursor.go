@@ -45,11 +45,9 @@ func decode(input []byte) (checks.Action, error) {
 		return checks.Action{}, err
 	}
 
-	action := checks.Action{
-		Paths:   paths(tool),
-		Content: strings.Join(contents(tool), "\n"),
-		Command: firstString(tool, commandKeys),
-	}
+	// These tools send one text for the paths they name.
+	action := checks.Edit(strings.Join(contents(tool), "\n"), paths(tool)...)
+	action.Command = firstString(tool, commandKeys)
 	if action.Command == "" {
 		action.Command, _ = data["command"].(string)
 	}

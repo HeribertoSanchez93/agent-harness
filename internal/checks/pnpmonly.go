@@ -36,7 +36,7 @@ func PnpmOnly(a Action, _ Settings) Verdict {
 		"Política Node/React: no crees ni edites el lockfile de otro gestor de paquetes (package-lock.json, npm-shrinkwrap.json, yarn.lock, bun.lock, bun.lockb). El lockfile del proyecto debe ser pnpm-lock.yaml.",
 	)
 
-	if anyOf(a.Paths, isForeignLockfile) {
+	if anyOf(a.Paths(), isForeignLockfile) {
 		return denyLock
 	}
 

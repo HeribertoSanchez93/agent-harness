@@ -14,9 +14,46 @@ import (
 
 // Action is what the agent is about to do, in harness-neutral form.
 type Action struct {
-	Paths   []string // every file the tool names
-	Content string   // the text being written
-	Command string   // the shell command line
+	Files   []File // every file the action changes, each with its own text
+	Command string // the shell command line
+}
+
+// File is one file an action creates, edits, moves or deletes, with the text
+// the action writes to it or replaces in it.
+//
+// The text lives next to its path, and nowhere else, on purpose: a rule that
+// reads text can only reach it through the file it belongs to. An action that
+// changes several files (a patch) must never be judged as if the text of one
+// file were written to another.
+type File struct {
+	Path    string // empty when the tool names no file for the text
+	Content string
+}
+
+// Edit is the action of a tool call that writes one text to the paths it
+// names. Every path gets the text: with a single text there is no telling
+// which path it belongs to, and denying is the safe reading. An adapter whose
+// harness sends a text per file builds Files itself.
+func Edit(content string, paths ...string) Action {
+	var a Action
+	for _, p := range paths {
+		a.Files = append(a.Files, File{Path: p, Content: content})
+	}
+	if len(paths) == 0 && content != "" {
+		a.Files = []File{{Content: content}}
+	}
+	return a
+}
+
+// Paths lists every file the action names.
+func (a Action) Paths() []string {
+	var paths []string
+	for _, f := range a.Files {
+		if f.Path != "" {
+			paths = append(paths, f.Path)
+		}
+	}
+	return paths
 }
 
 // Verdict is the answer of a check. The zero value allows the action.
