@@ -1,9 +1,11 @@
 // Package conformance runs the shared case tables against the harness hooks.
 //
 // Every row runs against two runners: the bash hooks that target projects
-// install today, and the Go binary that replaces them. Both must agree.
+// install today, and the Go binary that replaces them.
 //
-// cases.jsonl holds actions with the verdict every adapter must return.
+// cases.jsonl holds actions with the verdict every adapter must return. The
+// bash hooks are no longer corrected: a row they still get wrong carries
+// "legacy", the verdict they give, so the difference is pinned and visible.
 // bypass.jsonl holds known leaks: actions that should be denied but are
 // currently allowed. A known leak that starts being denied fails the suite
 // on purpose, so the case gets promoted to cases.jsonl.
@@ -42,6 +44,11 @@ type hookCase struct {
 	Raw    *string         `json:"raw,omitempty"`
 	Expect string          `json:"expect"`
 	Leak   string          `json:"leak,omitempty"`
+
+	// Legacy is the verdict of the bash hooks when it is not Expect.
+	Legacy string `json:"legacy,omitempty"`
+	// ProductDirs replaces the default product directories of the project.
+	ProductDirs []string `json:"productDirs,omitempty"`
 }
 
 func (c hookCase) payload() []byte {
@@ -142,11 +149,17 @@ func validate(c hookCase, table string, seen map[string]bool) error {
 			return fmt.Errorf("%s: known leaks must expect %q", c.ID, verdictDeny)
 		case c.Leak == "":
 			return fmt.Errorf("%s: missing leak description", c.ID)
+		case c.Legacy != "":
+			return fmt.Errorf("%s: legacy is only valid in %s", c.ID, tableCases)
 		}
 		return nil
 	}
 	if c.Leak != "" {
 		return fmt.Errorf("%s: leak is only valid in %s", c.ID, tableLeaks)
+	}
+	// The only difference the bash hooks may keep is a denial they miss.
+	if c.Legacy != "" && (c.Legacy != verdictAllow || c.Expect != verdictDeny) {
+		return fmt.Errorf("%s: legacy can only be %q on a case that expects %q", c.ID, verdictAllow, verdictDeny)
 	}
 	return nil
 }
@@ -190,11 +203,20 @@ func TestMain(m *testing.M) {
 // JSON on stdin, exit code 0, and a JSON object with a "permission" field.
 type runner struct {
 	name    string
+	legacy  bool // gives the Legacy verdict of a case that has one
 	command func(c hookCase) (*exec.Cmd, error)
 }
 
+// want is the verdict the runner must give for the case.
+func (r runner) want(c hookCase) string {
+	if r.legacy && c.Legacy != "" {
+		return c.Legacy
+	}
+	return c.Expect
+}
+
 var runners = []runner{
-	{name: "bash", command: func(c hookCase) (*exec.Cmd, error) {
+	{name: "bash", legacy: true, command: func(c hookCase) (*exec.Cmd, error) {
 		// path.Join, not filepath.Join: bash needs forward slashes on Windows.
 		cmd := exec.Command("bash", path.Join(hooksDir, c.Check+".sh"))
 		cmd.Dir = repoRoot
@@ -205,7 +227,11 @@ var runners = []runner{
 		if !ok {
 			return nil, fmt.Errorf("no Go check registered for %q", c.Check)
 		}
-		return exec.Command(harnessBin, "check", check, "--from", "cursor"), nil
+		args := []string{"check", check, "--from", "cursor"}
+		if len(c.ProductDirs) > 0 {
+			args = append(args, "--product-dirs", strings.Join(c.ProductDirs, ","))
+		}
+		return exec.Command(harnessBin, args...), nil
 	}},
 }
 
@@ -247,16 +273,16 @@ func TestCases(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got != c.Expect {
-					t.Errorf("got %s, want %s", got, c.Expect)
+				if want := r.want(c); got != want {
+					t.Errorf("got %s, want %s", got, want)
 				}
 			})
 		}
 	}
 }
 
-// A leak must reproduce in every runner: the Go binary keeps the behavior of
-// the scripts until the leak is closed on purpose.
+// A leak must reproduce in every runner. One that the Go binary starts
+// denying is closed, and its row belongs in cases.jsonl.
 func TestKnownLeaks(t *testing.T) {
 	leaks := loadCases(t, tableLeaks)
 	for _, r := range runners {
