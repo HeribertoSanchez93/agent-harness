@@ -1,0 +1,8 @@
+[
+  { "id": "postgres/parameterized-queries", "rule": "Toda consulta con entrada variable usa parámetros; ninguna interpola texto del usuario en SQL." },
+  { "id": "postgres/bounded-listings", "rule": "Todo listado expuesto lleva LIMIT acotado." },
+  { "id": "postgres/idempotent-migrations", "rule": "Las migraciones son idempotentes, una por cambio lógico, reversibles o documentadas." },
+  { "id": "postgres/no-n-plus-one", "rule": "No hay consultas N+1; los índices corresponden a los filtros y órdenes reales." },
+  { "id": "postgres/pooled-connections", "rule": "Las conexiones salen de un pool adecuado al entorno y se devuelven siempre." },
+  { "id": "postgres/transactions", "rule": "Las escrituras relacionadas van en una transacción con rollback en error." }
+]

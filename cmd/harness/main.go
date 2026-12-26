@@ -1,19 +1,27 @@
 // Command harness runs the agent-harness checks for any AI harness.
 //
 //	harness check <name> --from <harness>
+//	harness apply [--harness <list>] [--deploy <profile>] <stack>... <project>
+//	harness review [--rules <file>] [--report <file>] [<project>]
 //
-// The hook input is read from stdin. The answer is written in the format of
-// the named harness. Anything that cannot be evaluated is denied.
+// check reads the hook input from stdin and answers in the format of the
+// named harness; anything that cannot be evaluated is denied. apply installs
+// the rules, the stack templates, the roles and the hooks of each harness in
+// a project. review checks the report the Reviewer left.
 package main
 
 import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
+	agentharness "github.com/HeribertoSanchez93/agent-harness"
 	"github.com/HeribertoSanchez93/agent-harness/internal/adapters"
+	"github.com/HeribertoSanchez93/agent-harness/internal/apply"
 	"github.com/HeribertoSanchez93/agent-harness/internal/checks"
+	"github.com/HeribertoSanchez93/agent-harness/internal/review"
 )
 
 // exitDenied is the exit code when no adapter can phrase the denial.
@@ -21,11 +29,19 @@ const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness> [--product-dirs <dir,dir>]"
 
+const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--force-eslint-config] <stack>... <project>"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "apply" {
+		return runApply(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "review" {
+		return runReview(args[1:], stdout, stderr)
+	}
 	name, harness, settings, err := parseCheckArgs(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "harness: %v\n%s\n", err, usage)
@@ -38,6 +54,74 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDenied
 	}
 	return adapter.Respond(stdout, stderr, evaluate(name, settings, adapter, stdin))
+}
+
+// runApply installs the harness in a project. It writes nothing when the
+// arguments name something it does not know, and fails with the exit code
+// of a denial.
+func runApply(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseApplyArgs(args)
+	if err == nil {
+		fmt.Fprintf(stdout, "harness apply: %s -> %s\n", strings.Join(opts.Stacks, ", "), opts.Target)
+		err = apply.Run(agentharness.Files, opts, stdout)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "harness apply: %v\n%s\navailable harnesses: %s\navailable deploy profiles: %s\n", err, applyUsage, strings.Join(apply.Harnesses(), ", "), strings.Join(apply.DeployProfiles(agentharness.Files), ", "))
+		// The same code as a denial: a hook that runs apply by mistake blocks.
+		return exitDenied
+	}
+	fmt.Fprintln(stdout, "done. The hooks call `harness`, so it must be on the PATH of whoever opens the project.")
+	return 0
+}
+
+// parseApplyArgs reads `[--harness <list>] [--deploy <profile>] [--force-eslint-config]
+// <stack>... <project>`; the last positional argument is the project.
+func parseApplyArgs(args []string) (apply.Options, error) {
+	var opts apply.Options
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		flag, value, hasValue := strings.Cut(args[i], "=")
+		switch {
+		case flag == "--harness":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--harness needs a value")
+				}
+				i++
+				value = args[i]
+			}
+			for _, name := range strings.Split(value, ",") {
+				if name = strings.TrimSpace(name); name != "" {
+					opts.Harnesses = append(opts.Harnesses, name)
+				}
+			}
+			if len(opts.Harnesses) == 0 {
+				return opts, fmt.Errorf("--harness names no harness")
+			}
+		case flag == "--deploy":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--deploy needs a profile")
+				}
+				i++
+				value = args[i]
+			}
+			if opts.Deploy = strings.TrimSpace(value); opts.Deploy == "" {
+				return opts, fmt.Errorf("--deploy needs a profile")
+			}
+		case args[i] == "--force-eslint-config":
+			opts.ForceESLintConfig = true
+		case strings.HasPrefix(args[i], "-"):
+			return opts, fmt.Errorf("unknown flag %s", args[i])
+		default:
+			positional = append(positional, args[i])
+		}
+	}
+	if len(positional) < 2 {
+		return opts, fmt.Errorf("expected at least one stack and the project directory")
+	}
+	opts.Stacks, opts.Target = positional[:len(positional)-1], positional[len(positional)-1]
+	return opts, nil
 }
 
 // evaluate never lets an action through by accident: every failure, including
@@ -113,4 +197,111 @@ func parseCheckArgs(args []string) (name, harness string, settings checks.Settin
 		}
 	}
 	return positional[0], harness, settings, nil
+}
+
+const reviewUsage = "usage: harness review [--rules <file>] [--report <file>] [<project>]"
+
+// runReview checks the Reviewer's report of a project: every review rule has
+// a verdict with evidence, none fails, and the project is still at the
+// reviewed commit. Any problem ends with the exit code of a denial.
+func runReview(args []string, stdout, stderr io.Writer) int {
+	project, rulesFile, reportFile := ".", "", ""
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		name, value, hasValue := strings.Cut(args[i], "=")
+		if name != "--rules" && name != "--report" {
+			if strings.HasPrefix(args[i], "-") {
+				fmt.Fprintf(stderr, "harness review: unknown flag %s\n%s\n", args[i], reviewUsage)
+				return exitDenied
+			}
+			positional = append(positional, args[i])
+			continue
+		}
+		if !hasValue {
+			if i+1 >= len(args) {
+				fmt.Fprintf(stderr, "harness review: %s needs a file\n%s\n", name, reviewUsage)
+				return exitDenied
+			}
+			i++
+			value = args[i]
+		}
+		if value == "" {
+			// An empty name must not fall back to the project's own file.
+			fmt.Fprintf(stderr, "harness review: %s needs a file\n%s\n", name, reviewUsage)
+			return exitDenied
+		}
+		if name == "--rules" {
+			rulesFile = value
+		} else {
+			reportFile = value
+		}
+	}
+	if len(positional) > 1 {
+		fmt.Fprintf(stderr, "harness review: more than one project\n%s\n", reviewUsage)
+		return exitDenied
+	}
+	if len(positional) == 1 {
+		project = positional[0]
+	}
+	if rulesFile == "" {
+		rulesFile = filepath.Join(project, ".harness", "review-rules.json")
+	}
+	if reportFile == "" {
+		reportFile = filepath.Join(project, ".harness", "review-report.json")
+	}
+
+	problems, summary, err := reviewProject(project, rulesFile, reportFile)
+	if err != nil {
+		fmt.Fprintf(stderr, "harness review: %v\n", err)
+		return exitDenied
+	}
+	if len(problems) > 0 {
+		fmt.Fprintf(stderr, "harness review: the report does not approve this project (%d problem(s)):\n", len(problems))
+		for _, problem := range problems {
+			fmt.Fprintf(stderr, "  - %s\n", problem)
+		}
+		return exitDenied
+	}
+	fmt.Fprintf(stdout, "harness review: %s\n", summary)
+	return 0
+}
+
+func reviewProject(project, rulesFile, reportFile string) (problems []string, summary string, err error) {
+	data, err := os.ReadFile(rulesFile)
+	if err != nil {
+		return nil, "", fmt.Errorf("no list of review rules (%v); `harness apply` writes it", err)
+	}
+	rules, err := review.ParseRules(data)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %v", rulesFile, err)
+	}
+	data, err = os.ReadFile(reportFile)
+	if err != nil {
+		return nil, "", fmt.Errorf("no report from the Reviewer (%v)", err)
+	}
+	report, err := review.ParseReport(data)
+	if err != nil {
+		return nil, "", fmt.Errorf("%s: %v", reportFile, err)
+	}
+	problems = append(review.Check(rules, report), review.Tree(project, report.Commit, reportInProject(project, reportFile))...)
+	return problems, fmt.Sprintf("%d rule(s) judged, none failed, on commit %s", len(rules), report.Commit), nil
+}
+
+// reportInProject is the report's path as git names it: from the project,
+// with forward slashes. When that cannot be worked out the path is left as
+// given; the report then counts as one more changed file, which denies.
+func reportInProject(project, report string) string {
+	root, err := filepath.Abs(project)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	file, err := filepath.Abs(report)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	inside, err := filepath.Rel(root, file)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	return filepath.ToSlash(inside)
 }

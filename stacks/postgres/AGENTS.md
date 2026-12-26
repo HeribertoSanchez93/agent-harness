@@ -1,6 +1,6 @@
 # Reglas del stack PostgreSQL
 
-Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a acceso a datos con **PostgreSQL** (`pg`, Neon, Supabase, Prisma con SQL crudo, etc.).
+Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a acceso a datos con **PostgreSQL** (`pg`, drivers serverless, ORM con SQL crudo, etc.).
 
 ## Consultas parametrizadas
 
@@ -25,7 +25,7 @@ Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a a
 
 ## Conexiones en serverless
 
-- En funciones de corta vida, usa drivers/pools adaptados (**Neon serverless**, pool con máximo bajo, o proveedor gestionado).
+- En funciones de corta vida, usa drivers/pools adaptados (driver serverless, pool con máximo bajo, o proveedor gestionado); el perfil de despliegue dice cuál corresponde.
 - No abras una conexión nueva por request sin pool; cierra o devuelve al pool en `finally` / callbacks del driver.
 - Timeouts de statement y de conexión acordes al SLA del endpoint.
 

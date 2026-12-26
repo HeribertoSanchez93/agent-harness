@@ -23,19 +23,19 @@ func TestGeminiDecode(t *testing.T) {
 		{
 			"write_file",
 			`{"hook_event_name":"BeforeTool","tool_name":"write_file","tool_input":{"file_path":"/repo/src/App.tsx","content":"useEffect(() => {})"}}`,
-			checks.Action{Paths: []string{"/repo/src/App.tsx"}, Content: "useEffect(() => {})"},
+			checks.Edit("useEffect(() => {})", "/repo/src/App.tsx"),
 		},
 		{
 			"replace",
 			`{"tool_name":"replace","tool_input":{"file_path":"src/App.tsx","old_string":"a","new_string":"b","allow_multiple":true}}`,
-			checks.Action{Paths: []string{"src/App.tsx"}, Content: "b\na"},
+			checks.Edit("b\na", "src/App.tsx"),
 		},
 		{
 			// The instruction describes the change; it is not text written to
 			// the file, so a rule about file content must not read it.
 			"replace does not read its instruction as content",
 			`{"tool_name":"replace","tool_input":{"file_path":"src/App.tsx","instruction":"remove the useEffect","old_string":"a","new_string":"b"}}`,
-			checks.Action{Paths: []string{"src/App.tsx"}, Content: "b\na"},
+			checks.Edit("b\na", "src/App.tsx"),
 		},
 	}
 

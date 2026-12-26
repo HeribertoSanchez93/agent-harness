@@ -1,6 +1,6 @@
 # Reglas del stack Node.js / TypeScript
 
-Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a **backend Node**, **TypeScript** y **funciones serverless** (p. ej. Vercel Functions, rutas API).
+Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a **backend Node**, **TypeScript** y **funciones serverless** (rutas API, funciones de corta vida).
 
 ## Naturaleza de estas reglas (revisión del arnés, no hooks)
 
@@ -26,7 +26,7 @@ El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisi�
 
 - **Ningún** secreto de producción en el repositorio: ni en código, ni en commits, ni en artefactos de build.
 - El **`.gitignore`** del proyecto debe ignorar `.env` y `.env.*`, permitiendo **solo** `.env.example` (o equivalente) con **placeholders vacíos** o valores ficticios claramente no secretos — nunca valores reales.
-- Los secretos viven **únicamente** en el proveedor de despliegue (p. ej. **Vercel Environment Variables**, vault del equipo, secretos de CI). No confíes en `.env` commiteado “solo para desarrollo” con claves reales.
+- Los secretos viven **únicamente** en el proveedor de despliegue (variables de entorno del proveedor, vault del equipo, secretos de CI). No confíes en `.env` commiteado “solo para desarrollo” con claves reales.
 
 ## Cadena de suministro: pnpm obligatorio (npm / npx prohibidos)
 
@@ -85,7 +85,7 @@ Los workflows de CI del harness y la plantilla React disparan en `push` y `pull_
 
 ## Secretos y autenticación
 
-- **Cero** secretos de producción en código fuente, commits o logs. Usa variables de entorno y el gestor de secretos del entorno (Vercel, etc.).
+- **Cero** secretos de producción en código fuente, commits o logs. Usa variables de entorno y el gestor de secretos del entorno.
 - Compara tokens, API keys y HMAC con **`crypto.timingSafeEqual`** (o equivalente) sobre buffers de igual longitud; no uses `===` en strings secretos.
 - Rota y acota el alcance de claves; no reutilices un mismo secreto para varios propósitos.
 
