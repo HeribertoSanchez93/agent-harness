@@ -241,20 +241,25 @@ Las pruebas viven en [`tests/`](tests/) y se ejecutan igual en local y en CI:
 bash tests/run.sh   # requiere bash, git, node y go
 ```
 
-Cada fila de las tablas se ejecuta dos veces: contra los scripts bash que hoy se instalan en los proyectos y contra el binario en Go que los va a reemplazar. Los dos deben dar el mismo veredicto.
+Cada fila de las tablas se ejecuta dos veces: contra los scripts bash que hoy se instalan en los proyectos y contra el binario en Go que los va a reemplazar. Los dos deben dar el mismo veredicto, salvo en las filas marcadas con `legacy`: denegaciones que el binario ya aplica y los scripts, que ya no se corrigen, todavía dejan pasar.
 
 | Archivo | Qué comprueba |
 |---------|---------------|
 | [`tests/cases.jsonl`](tests/cases.jsonl) | Tabla de casos: cada línea es una acción del agente y el veredicto (`allow` / `deny`) que el hook debe devolver |
 | [`tests/parity_test.go`](tests/parity_test.go) | Acciones fuera de las tablas: el binario nunca permite lo que los scripts deniegan, y las diferencias deliberadas quedan marcadas |
-| [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten |
+| [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten también en el binario |
 | [`tests/scenarios.sh`](tests/scenarios.sh) | `bash -n` en scripts, `post-edit-lint.sh` y `apply-harness.sh` de extremo a extremo (fusión de `hooks.json`, conservación de `eslint.config.js`, `core.hooksPath`) |
 
 ### Qué garantizan los hooks y qué no
 
-Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse (por ejemplo `git commit -n`, redirecciones sin espacios hacia `src/`, `yarn add`), y `tests/run.sh` imprime en cada ejecución la lista de las que siguen abiertas. Cada fuga registrada debe esperar `deny`, y un mismo `id` no puede aparecer en las dos tablas. La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
+Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse (por ejemplo un script enviado a `bash` por una tubería, o el nombre del programa guardado en una variable), y `tests/run.sh` imprime en cada ejecución la lista de las que siguen abiertas. Cada fuga registrada debe esperar `deny`, y un mismo `id` no puede aparecer en las dos tablas. La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
 
-Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
+Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción. Campos opcionales de un caso: `legacy` (`"allow"` cuando los scripts bash todavía permiten lo que el binario deniega) y `productDirs` (carpetas de producto con las que se ejecuta el caso).
+
+| Nivel | Mecanismo | Promesa |
+|-------|-----------|---------|
+| Garantizado | Lint y build en CI y en `pre-push` | Lo que viola las reglas no llega a la rama protegida |
+| Mejor esfuerzo | Hooks del arnés | Corta el error temprano; un comando rebuscado puede evadirlos |
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**, en Linux, macOS y Windows.
 
@@ -270,19 +275,26 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 
 | Check | Script que reemplaza | Qué impide |
 |-------|----------------------|------------|
-| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en `src/` y `app/`; editar zonas del harness |
-| `pnpm-only` | `block-npm.sh` | `npm`, `npx` y `package-lock.json` |
+| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness |
+| `pnpm-only` | `block-npm.sh` | `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`) |
 | `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
-| `shell-bypass` | `block-shell-bypass.sh` | `--no-verify`, `core.hooksPath`, escribir por shell en zonas protegidas o en código de producto |
+| `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
 
 | Carpeta | Responsabilidad |
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
-| [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c` y `eval` |
+| [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
 | [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
-**Estado:** los proyectos destino siguen usando los scripts bash. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
+Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
+
+```bash
+./harness check use-effect --from cursor --product-dirs src,app,components
+./harness check shell-bypass --from cursor --product-dirs src,app,components
+```
+
+**Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 

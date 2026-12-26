@@ -1,7 +1,7 @@
 # portable-harness
 
 Objetivo: que las reglas y cercas de agent-harness se cumplan igual en cualquier arnés (Cursor / Grok Build, Claude Code, Codex, Gemini CLI). Diseño completo: `docs/propuesta-portabilidad.md`.
-Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
+Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, fusionada en el PR 15) · `feature/close-leaks` (fase 3, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
 
 ## Specs
 
@@ -18,7 +18,15 @@ Fase 2 (checks en Go + adaptador Cursor):
 - **S8** "en macOS, Linux y Windows": el CI ejecuta la suite en los tres sistemas.
 - **S9** (suposición) Los hooks instalados y `apply-harness.sh` no cambian en esta fase: el binario todavía no se distribuye, así que los proyectos destino siguen usando los scripts bash. `post-edit-lint.sh` no es un check de permiso y queda fuera.
 
-Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 3 cierre de fugas · 4 adaptador Claude Code · 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
+Fase 3 (cierre de fugas, sección 7 de la propuesta):
+
+- **S10** "Fugas de la sección 7 corregidas": las 17 fugas registradas en `bypass.jsonl` al abrir la fase se deniegan en el binario y pasan a `cases.jsonl`.
+- **S11** "Bloquear `yarn` y `bun` igual que `npm` / `npx`": `pnpm-only` deniega `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`).
+- **S12** "Rutas de producto configurables por proyecto": `use-effect` y `shell-bypass` reciben las carpetas de producto por `--product-dirs`; sin la opción siguen siendo `src` y `app`.
+- **S13** (suposición) Las correcciones se hacen solo en Go. Los scripts bash no se tocan: cada fila cerrada lleva `"legacy":"allow"`, que fija que el script todavía la permite. Los proyectos destino no reciben las correcciones hasta que se distribuya el binario.
+- **S14** Las fugas que se descubran y no se cierren en esta fase quedan registradas en `bypass.jsonl`.
+
+Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 4 adaptador Claude Code · 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
 
 ## Tasks
 
@@ -28,8 +36,14 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - [x] **T4** (S3) Ejecución en GitHub Actions (Linux) confirmada en el PR 14 — commit `9dbd985`
 - [x] **T5** (S6, S7) Corredor de conformidad contra el binario, junto al de bash — inline — commit `a316985`
 - [x] **T6** (S5, S6) Analizador de shell, checks, adaptador Cursor y `cmd/harness` — inline — commit `5ae836d`
-- [ ] **T7** (S8) CI en los tres sistemas — inline — commit `da3e3b2`; pendiente de confirmar en GitHub Actions tras el push
+- [x] **T7** (S8) CI en los tres sistemas — inline — commit `da3e3b2`; confirmado en el PR 15 (`a89066e`) y en `develop` (`759306e`)
 - [x] **T8** (S5–S9) README al día — inline — commit de documentación siguiente a `da3e3b2`
+- [x] **T9** (S10) Analizador de shell: comillas dentro de una palabra, sustituciones entre comillas dobles, `#`, lanzadores con opciones, `-lc`, rutas de Windows — inline — commit `c72a998`
+- [x] **T10** (S10, S13) Esquema de las tablas: `legacy` y `productDirs` — inline — commit `6c90ff0`
+- [x] **T11** (S10, S11) `pnpm-only`: yarn, bun y sus lockfiles — inline — commit `98eae8a`
+- [x] **T12** (S10) `shell-bypass`: `git commit -n`, `core.hooksPath` en cualquier posición, redirecciones, `cp` / `mv` — inline — commit `98eae8a`
+- [x] **T13** (S10, S12) Carpetas de producto configurables — inline — commit `98eae8a`
+- [x] **T14** (S10–S14) README y propuesta al día — inline — commit de documentación siguiente a `98eae8a`
 
 ## Log
 
@@ -46,3 +60,8 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - **L11** (2026-12-25) Fuga nueva encontrada al escribir las pruebas del analizador y registrada en `bypass.jsonl` (ahora 11): una ruta de Windows a npm sin comillas (`C:\tools\npm.cmd install`) se lee con escapes de shell y deja de parecer npm. Se reproduce igual en los scripts y en Go; se cierra en la fase 3.
 - **L12** (2026-12-25) Diferencias deliberadas donde Go es más estricto que los scripts, fijadas con `goStricter` en `tests/parity_test.go`: rutas anidadas en `edits` y `files`, la clave `targetFile`, y en `lint-config` los prefijos (`sudo`, `env`), `bash -c` y las comillas invertidas. Riesgo: ítem 5 (el CI pasa a tres sistemas; macOS y Windows en GitHub Actions sin verificar hasta el push).
 - **L13** (2026-12-25) Revisión nativa de la fase 2 (lentes de riesgo, legibilidad y confiabilidad): aprobada y cerrada, sin bloqueantes. Correcciones aplicadas a partir de sus advertencias: (a) una línea anidada más allá del límite del analizador ahora se deniega en lugar de permitirse; (b) un `tool_input` que no es un objeto se deniega; (c) la regla de "programa que escribe un archivo protegido" es una sola función compartida por `pnpm-only` y `lint-config`. Seis fugas heredadas de los scripts quedan registradas en `bypass.jsonl` (ahora 17): sustitución dentro de comillas dobles, `#` tras una comilla, valor de una bandera de prefijo (`sudo -u root`), `bash -lc`, comillas dentro del nombre del programa y programas lanzadores fuera de la lista (`timeout`). Pendiente sin aplicar: separar del check `use-effect` la protección de zonas del harness.
+- **L14** (2026-12-25, usuario) "ya hice el merge en develop sigamos con la fase 3 veamos si todo bien con el CI"
+- **L15** (2026-12-25) CI de `develop` en verde tras fusionar el PR 15 (`759306e`, tres sistemas). Fase 3 en `feature/close-leaks`. Ruta: inline; todas las correcciones comparten el analizador de shell y las tablas, así que no son unidades independientes. Riesgo: ítem 2 (son los guardas de permiso), por lo que la fase lleva verificación independiente al final.
+- **L16** (2026-12-25) Fase 3 implementada. Evidencia en Windows (Git Bash, go1.27, node 24): RED observado en el analizador (28 casos nuevos fallaban) y, para los checks, en la lista de fugas de `tests/run.sh` (las 17 daban `allow` en el binario). Después `bash tests/run.sh` termina en 0: 102 casos, de ellos 29 con `legacy` (las 17 fugas registradas más 12 variantes), y 6 fugas abiertas. La suite pasó en cada uno de los tres commits de código.
+- **L17** (2026-12-25) Comprobación diferencial contra el binario de `develop` (`759306e`) con 476 entradas (tablas anteriores más unos 100 comandos habituales por check): 20 diferencias, todas de `allow` a `deny` y todas pedidas (fugas cerradas, `yarn`, `bun run dev`, edición de `yarn.lock` y `bun.lock`). Ninguna pasó de `deny` a `allow`.
+- **L18** (2026-12-25) Decisiones de la fase 3: (a) una barra invertida es escape en un shell POSIX y separador en uno de Windows, así que el analizador entrega el comando en las dos lecturas; (b) `-n` solo cuenta como `--no-verify` en `git commit` (en `push` es `--dry-run`); (c) `cp` / `mv` / `install` solo se deniegan cuando el destino es una ruta protegida, no al copiar desde ella; (d) las carpetas de producto van en el comando del hook (`--product-dirs`), que vive en una zona protegida, en lugar de en un archivo de configuración nuevo; (e) cierres añadidos fuera de las 17: `xargs`, `find -exec`, `corepack`, `cmd /c` y PowerShell `-Command`. Fugas abiertas registradas (S14): script enviado a un shell por tubería, programa nombrado con una variable, `env -S`, otro intérprete (`python -c`), `pnpm dlx npm`, y programas que escriben el archivo de una opción (`curl -o`, `dd of=`).
