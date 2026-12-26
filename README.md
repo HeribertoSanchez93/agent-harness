@@ -468,7 +468,7 @@ Termina en 0 solo si cada regla tiene exactamente un veredicto (`pass`, `fail` o
 Límites:
 
 - El comando comprueba que el informe esté completo y corresponda al commit. No comprueba que la evidencia sea cierta: eso sigue siendo criterio de quien revisa.
-- El CI que instala el stack de React lo corre en cada pull request (trabajo `review`). Necesita el secreto `AGENT_HARNESS_TOKEN` en el proyecto: un token de solo lectura de este repositorio, que es privado. Sin el secreto el trabajo falla. Los pull requests desde un fork y los de Dependabot no reciben secretos, así que también fallan.
+- El CI que instala el stack de React lo corre en cada pull request (trabajo `review`). No necesita ningún secreto: este repositorio es público y se clona sin token, así que también corre en los pull requests desde un fork y en los de Dependabot.
 - El trabajo compila `harness` desde la rama `main` de este repositorio, de modo que no pasa hasta que el comando `review` esté en `main`. Un proyecto puede fijar otra versión (un tag o un commit) con la variable de repositorio `AGENT_HARNESS_REF`; sin ella, un cambio en `main` afecta a todos los proyectos a la vez.
 - No corre en los push a `develop` y `main`: tras el merge el árbol ya no es el del commit revisado.
 - Los demás stacks no traen plantilla de CI; ahí se corre a mano. Tampoco está en los hooks de git.
@@ -481,3 +481,7 @@ Límites:
 - Reglas **universales** → solo [base/AGENTS.md](base/AGENTS.md).
 - Reglas y hooks **por tecnología** → `stacks/<stack>/` (README + hooks deterministas + `AGENTS.md`).
 - Nuevos hooks: mantener fail-closed, añadir sus casos en `tests/cases.jsonl`, documentar en el **README del stack** y actualizar la [tabla de índice](#stacks--índice-de-documentación) si cambia el mapa global.
+
+## Licencia
+
+[Apache License 2.0](LICENSE). Se puede usar, modificar y redistribuir, también con fines comerciales. Quien redistribuya el código o un derivado debe conservar el aviso de copyright y el archivo [NOTICE](NOTICE), que da crédito a este repositorio.
