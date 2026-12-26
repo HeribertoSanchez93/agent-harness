@@ -70,6 +70,26 @@ func TestCodexShell(t *testing.T) {
 	}
 }
 
+func TestCodexToolName(t *testing.T) {
+	const args = `"tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** End Patch"}`
+	for _, name := range []string{`7`, `{}`, `[]`, `false`, `null`, `""`, `"  "`} {
+		t.Run(name, func(t *testing.T) {
+			input := []byte(`{"tool_name":` + name + `,` + args + `}`)
+			if _, err := codexAdapter(t).Decode(input); err == nil {
+				t.Fatalf("accepted invalid tool_name %s", name)
+			}
+		})
+	}
+
+	t.Run("omitted", func(t *testing.T) {
+		got, err := codexAdapter(t).Decode([]byte(`{` + args + `}`))
+		want := checks.Action{Paths: []string{"src/App.tsx"}, Content: "render()"}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("Decode = %#v, %v; want %#v", got, err, want)
+		}
+	})
+}
+
 func TestCodexRejectsUnreadableInput(t *testing.T) {
 	for _, input := range []string{"", "{", "null", "{}", `{"tool_input":[]}`, `{"tool_input":{"command":false}}`, `{"tool_name":"apply_patch","tool_input":{"file_path":"a"}}`, `{"tool_name":"Bash","tool_input":{"command":""}}`} {
 		if _, err := codexAdapter(t).Decode([]byte(input)); err == nil {

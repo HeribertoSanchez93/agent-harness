@@ -30,7 +30,11 @@ func (Codex) Decode(input []byte) (checks.Action, error) {
 	if err != nil {
 		return checks.Action{}, err
 	}
-	name, _ := data["tool_name"].(string)
+	// Shared fixtures may omit tool_name. A malformed name is not an omission.
+	name, validName := data["tool_name"].(string)
+	if _, present := data["tool_name"]; present && (!validName || strings.TrimSpace(name) == "") {
+		return checks.Action{}, errors.New("tool_name debe ser texto no vacío")
+	}
 	command, ok := tool["command"].(string)
 	if _, present := tool["command"]; present && !ok {
 		return checks.Action{}, errors.New("command no es texto")

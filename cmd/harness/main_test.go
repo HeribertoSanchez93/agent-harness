@@ -110,6 +110,7 @@ func TestCheckAnswersInTheCodexFormat(t *testing.T) {
 		{"patch", "use-effect", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+useEffect(fn)\n*** End Patch"}}`, 2},
 		{"valid patch", "use-effect", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** End Patch"}}`, 0},
 		{"truncated patch", "pnpm-only", `{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Delete File: a"}}`, 2},
+		{"invalid tool name", "use-effect", `{"tool_name":7,"tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** End Patch"}}`, 2},
 		{"empty", "pnpm-only", "", 2},
 		{"malformed", "use-effect", "{broken", 2},
 		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
