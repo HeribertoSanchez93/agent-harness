@@ -49,7 +49,8 @@ func (Codex) Decode(input []byte) (checks.Action, error) {
 		return checks.Action{Command: command}, nil
 	default:
 		a, err := decode(input)
-		if err == nil && len(a.Files) == 0 && strings.TrimSpace(a.Command) == "" {
+		// The shared decoder can retain text in a File with no path.
+		if err == nil && strings.TrimSpace(a.Command) == "" && len(a.Paths()) == 0 {
 			return checks.Action{}, errors.New("acción de Codex no reconocida")
 		}
 		return a, err

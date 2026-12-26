@@ -63,6 +63,24 @@ Para repetir la prueba, enviar esta línea por stdin a `harness check use-effect
 
 Se compararon los dos binarios con las mismas entradas. El código 0 dejó ambos canales vacíos; el 2 devolvió el motivo por stderr sin escribir en stdout. [TestCodexDecode](../../internal/adapters/codex_test.go) comprueba la lista exacta de archivos, su orden, el texto y el veredicto. Estas pruebas no requieren ejecutar el hook en Codex CLI.
 
+## Revisión de la integración `21a72d1`
+
+**Codex: corregido (R1-002, R2-1, R3-1).** El lector compartido conserva el texto sin destino en un `File` sin ruta. Contar archivos permitía que `{"tool_input":{"content":"render()"}}` pasara sin indicar qué se iba a modificar. El adaptador ahora exige al menos una ruta identificada por `Action.Paths()` o un comando no vacío.
+
+Se compararon los binarios antes y después con las cuatro reglas y los cuatro adaptadores. Las tres entradas sin destino ni comando cambiaron de 0 a 2 para las cuatro reglas de Codex (12 denegaciones, stdout vacío y motivo en stderr). Las otras 100 comparaciones conservaron el código de salida y ambos canales. La suite no reemplaza la prueba del hook en vivo.
+
+### Bloqueos para los responsables del instalador y Gemini
+
+La revisión conjunta identificó estos problemas en código incorporado desde `3f127de`. No se modificaron esos componentes ni se validaron sus correcciones en esta rama.
+
+| Componente y hallazgos | Qué comprobar antes de cerrar la integración |
+|---|---|
+| `internal/apply/apply.go` · R1-001 | Rechazar destinos enlazados fuera del proyecto antes de escribir. Una prueba con `AGENTS.md` enlazado debe conservar el documento externo y el proyecto sin cambios. |
+| `internal/apply/harnesses.go` · R1-003, R2-2, R3-2, R4-2 | Distinguir una configuración ausente de una existente vacía o con espacios. En los dos últimos casos, rechazar la instalación sin escrituras. |
+| `internal/apply/harnesses.go` · R4-1 | Si falla la escritura de la configuración, conservar el JSON anterior y sus permisos. Probar el reemplazo con un fallo de escritura controlado. |
+| `internal/apply/harnesses.go` · R3-3 | En Unix, reinstalar el script de lint de Cursor sobre una copia sin permiso de ejecución y comprobar que vuelve a ser ejecutable. |
+| `internal/adapters/gemini.go` · R3-4 | Un evento `run_shell_command` sin comando válido debe devolver 2, motivar la denegación por stderr y dejar stdout vacío. |
+
 ## Riesgo pendiente
 
 No se observó el resultado de un binario ausente, una excepción o un tiempo de espera agotado. Cuando el binario no arranca o no llega a responder, no se puede contar con su salida 2. Antes de distribuir la puerta deben probarse esos casos comparando el resultado devuelto por el CLI con el efecto real en disco.

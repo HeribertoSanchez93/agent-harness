@@ -143,6 +143,18 @@ func TestCodexToolName(t *testing.T) {
 	})
 }
 
+func TestCodexRejectsPathlessEdits(t *testing.T) {
+	for _, input := range []string{
+		`{"tool_input":{"content":"render()"}}`,
+		`{"tool_input":{"edits":[{"new_string":"render()"}]}}`,
+		`{"tool_input":{"file_path":"","content":"render()","command":"  "}}`,
+	} {
+		if _, err := codexAdapter(t).Decode([]byte(input)); err == nil {
+			t.Errorf("accepted edit without a path or command: %s", input)
+		}
+	}
+}
+
 func TestCodexRejectsUnreadableInput(t *testing.T) {
 	for _, input := range []string{"", "{", "null", "{}", `{"tool_input":[]}`, `{"tool_input":{"command":false}}`, `{"tool_name":"apply_patch","tool_input":{"file_path":"a"}}`, `{"tool_name":"Bash","tool_input":{"command":""}}`} {
 		if _, err := codexAdapter(t).Decode([]byte(input)); err == nil {
