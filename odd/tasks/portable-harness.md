@@ -99,7 +99,7 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - [x] **T23** (S30, S31, S35) Roles en `base/roles/` e instalación por arnés; regla neutral de paralelismo — inline — RED: `undefined: readRoles` (compilación); GREEN: `bash tests/run.sh` en 0 — commit siguiente a `e64de60`
 - [x] **T24** (S32, S33, S34) Listas de reglas, `internal/review` y `harness review` — inline — RED: `undefined: Rule` (compilación); GREEN: `bash tests/run.sh` en 0 — commits `e64de60` y el siguiente
 - [x] **T25** (S36) Trabajo `review` en `stacks/react/.github/workflows/ci.yml` — inline — prueba `TestTheInstalledCIChecksTheReviewersReport`; ejecución real en GitHub Actions sin verificar
-- [x] **T26** (S37–S39) Reglas neutrales, perfiles de modelos y de despliegue, `--deploy` — inline — RED: `unknown field Deploy in struct literal of type Options` (compilación); GREEN: `bash tests/run.sh` en 0
+- [x] **T26** (S37–S39) Reglas neutrales, perfiles de modelos y de despliegue, `--deploy` — inline — RED: `unknown field Deploy in struct literal of type Options` (compilación); GREEN: `bash tests/run.sh` en 0 — commit `38e1a77`; revisión nativa: riesgo medio, no corresponde (`under_budget`)
 
 ## Log
 
