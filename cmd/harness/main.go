@@ -1,9 +1,11 @@
 // Command harness runs the agent-harness checks for any AI harness.
 //
 //	harness check <name> --from <harness>
+//	harness apply [--harness <list>] <stack>... <project>
 //
-// The hook input is read from stdin. The answer is written in the format of
-// the named harness. Anything that cannot be evaluated is denied.
+// check reads the hook input from stdin and answers in the format of the
+// named harness; anything that cannot be evaluated is denied. apply installs
+// the rules, the stack templates and the hooks of each harness in a project.
 package main
 
 import (
@@ -12,7 +14,9 @@ import (
 	"os"
 	"strings"
 
+	agentharness "github.com/HeribertoSanchez93/agent-harness"
 	"github.com/HeribertoSanchez93/agent-harness/internal/adapters"
+	"github.com/HeribertoSanchez93/agent-harness/internal/apply"
 	"github.com/HeribertoSanchez93/agent-harness/internal/checks"
 )
 
@@ -21,11 +25,16 @@ const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness> [--product-dirs <dir,dir>]"
 
+const applyUsage = "usage: harness apply [--harness <name,name>] [--force-eslint-config] <stack>... <project>"
+
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "apply" {
+		return runApply(args[1:], stdout, stderr)
+	}
 	name, harness, settings, err := parseCheckArgs(args)
 	if err != nil {
 		fmt.Fprintf(stderr, "harness: %v\n%s\n", err, usage)
@@ -38,6 +47,63 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitDenied
 	}
 	return adapter.Respond(stdout, stderr, evaluate(name, settings, adapter, stdin))
+}
+
+// runApply installs the harness in a project. It writes nothing when the
+// arguments name something it does not know, and fails with the exit code
+// of a denial.
+func runApply(args []string, stdout, stderr io.Writer) int {
+	opts, err := parseApplyArgs(args)
+	if err == nil {
+		fmt.Fprintf(stdout, "harness apply: %s -> %s\n", strings.Join(opts.Stacks, ", "), opts.Target)
+		err = apply.Run(agentharness.Files, opts, stdout)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "harness apply: %v\n%s\navailable harnesses: %s\n", err, applyUsage, strings.Join(apply.Harnesses(), ", "))
+		// The same code as a denial: a hook that runs apply by mistake blocks.
+		return exitDenied
+	}
+	fmt.Fprintln(stdout, "done. The hooks call `harness`, so it must be on the PATH of whoever opens the project.")
+	return 0
+}
+
+// parseApplyArgs reads `[--harness <list>] [--force-eslint-config]
+// <stack>... <project>`; the last positional argument is the project.
+func parseApplyArgs(args []string) (apply.Options, error) {
+	var opts apply.Options
+	var positional []string
+	for i := 0; i < len(args); i++ {
+		flag, value, hasValue := strings.Cut(args[i], "=")
+		switch {
+		case flag == "--harness":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--harness needs a value")
+				}
+				i++
+				value = args[i]
+			}
+			for _, name := range strings.Split(value, ",") {
+				if name = strings.TrimSpace(name); name != "" {
+					opts.Harnesses = append(opts.Harnesses, name)
+				}
+			}
+			if len(opts.Harnesses) == 0 {
+				return opts, fmt.Errorf("--harness names no harness")
+			}
+		case args[i] == "--force-eslint-config":
+			opts.ForceESLintConfig = true
+		case strings.HasPrefix(args[i], "-"):
+			return opts, fmt.Errorf("unknown flag %s", args[i])
+		default:
+			positional = append(positional, args[i])
+		}
+	}
+	if len(positional) < 2 {
+		return opts, fmt.Errorf("expected at least one stack and the project directory")
+	}
+	opts.Stacks, opts.Target = positional[:len(positional)-1], positional[len(positional)-1]
+	return opts, nil
 }
 
 // evaluate never lets an action through by accident: every failure, including
