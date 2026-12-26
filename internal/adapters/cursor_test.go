@@ -113,3 +113,14 @@ func TestCursorRespond(t *testing.T) {
 		})
 	}
 }
+
+// The argument names of a notebook edit are read for every harness.
+func TestCursorDecodeReadsNotebookEdits(t *testing.T) {
+	got, err := (Cursor{}).Decode([]byte(`{"tool_input":{"notebook_path":"src/demo.ipynb","new_source":"useEffect()"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Paths) != 1 || got.Paths[0] != "src/demo.ipynb" || got.Content != "useEffect()" {
+		t.Errorf("action = %+v, want the notebook path and its new source", got)
+	}
+}

@@ -71,6 +71,12 @@ func TestCheckAnswersInTheClaudeCodeFormat(t *testing.T) {
 		{"allowed command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"pnpm install"}}`, 0},
 		{"denied command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"npm install"}}`, 2},
 		{"denied write", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		// Claude Code sends absolute paths.
+		{"denied write, absolute path", "use-effect", `{"tool_name":"Write","cwd":"/Users/sarah/proj","tool_input":{"file_path":"/Users/sarah/proj/src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"denied write, windows path", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"C:\\Users\\PC\\proj\\src\\App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"allowed write, absolute path", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"/Users/sarah/proj/docs/notes.md","content":"useEffect(() => {})"}}`, 0},
+		{"denied lint config, absolute path", "lint-config", `{"tool_name":"Edit","tool_input":{"file_path":"/Users/sarah/proj/eslint.config.js","old_string":"a","new_string":"b"}}`, 2},
+		{"denied lockfile, windows path", "pnpm-only", `{"tool_name":"Write","tool_input":{"file_path":"C:\\proj\\yarn.lock","content":""}}`, 2},
 		{"denied notebook edit", "lint-config", `{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"eslint.config.js","new_source":"x"}}`, 2},
 		{"empty input", "pnpm-only", "", 2},
 		{"malformed input", "use-effect", "{broken", 2},
