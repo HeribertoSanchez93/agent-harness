@@ -353,9 +353,12 @@ El adaptador de Gemini CLI sigue su documentación y pasa la tabla de casos, per
 Un solo comando deja el proyecto protegido en todos los arneses, sin elegir uno a mano:
 
 ```bash
-go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest
+git clone https://github.com/HeribertoSanchez93/agent-harness && cd agent-harness
+go install ./cmd/harness
 harness apply react node postgres ../mi-proyecto
 ```
+
+Cuando el binario esté en la rama principal bastará con `go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest`; hoy esa orden todavía no funciona.
 
 | Qué instala | Dónde |
 |-------------|-------|
@@ -372,11 +375,14 @@ Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una
 | `--harness claude-code,gemini` | Instala solo esos arneses. Sin la opción se instalan todos |
 | `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
 
-Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/` y el flujo de CI sí se sobrescriben, igual que con el script anterior.
+Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
 
 Límites conocidos:
 
-- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea, pero Claude Code y Gemini CLI siguen adelante sin bloquear.
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
+- Si una escritura falla a medias (un archivo de solo lectura, por ejemplo), lo ya escrito queda escrito; el comando termina con error y se puede volver a ejecutar.
+- Un archivo de configuración con comentarios o con marca BOM se rechaza en lugar de reescribirse.
+- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación.
 - Codex todavía no se instala: su adaptador está en desarrollo.
 - Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
 - `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.

@@ -46,6 +46,7 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	if len(opts.Stacks) == 0 {
 		return errors.New("name at least one stack")
 	}
+	opts.Stacks = appendNew(nil, opts.Stacks...) // a stack named twice counts once
 	installers, err := chosenInstallers(opts.Harnesses)
 	if err != nil {
 		return err
@@ -237,6 +238,12 @@ func useGitHooks(target string, out io.Writer) error {
 	}
 	if _, err := os.Stat(filepath.Join(target, ".git")); err != nil {
 		fmt.Fprintln(out, "  not a git repository yet; afterwards run: git config core.hooksPath .githooks")
+		return nil
+	}
+	// A project that already points git at other hooks keeps them.
+	current, _ := exec.Command("git", "-C", target, "config", "--local", "--get", "core.hooksPath").Output()
+	if other := strings.TrimSpace(string(current)); other != "" && other != ".githooks" {
+		fmt.Fprintf(out, "  git core.hooksPath is %s and was kept; the hooks in .githooks will not run until it points there\n", other)
 		return nil
 	}
 	if msg, err := exec.Command("git", "-C", target, "config", "core.hooksPath", ".githooks").CombinedOutput(); err != nil {

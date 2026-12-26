@@ -9,7 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
+	"regexp"
 )
 
 // installer writes what one harness needs in the project. plan reads and
@@ -29,14 +29,16 @@ type object = map[string]any
 
 const (
 	cursorEdits  = "Write|Edit|StrReplace|MultiEdit"
-	claudeShell  = "Bash|PowerShell"
+	claudeShell  = "Bash|PowerShell|Monitor"
 	claudeEdits  = "Write|Edit|MultiEdit|NotebookEdit"
 	geminiShell  = "run_shell_command"
 	geminiEdits  = "write_file|replace"
 	lintFeedback = "./.cursor/hooks/post-edit-lint.sh"
 )
 
-// planCursor declares one entry per check in .cursor/hooks.json.
+// planCursor declares one entry per check in .cursor/hooks.json. Cursor lets
+// an action through when its hook crashes, is missing or times out, unless
+// the entry says failClosed; every check says so.
 func planCursor(target string, enabled stackChecks) (func() error, error) {
 	file := filepath.Join(target, ".cursor", "hooks.json")
 	config, hooks, err := readHooks(file)
@@ -52,7 +54,10 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 			return err
 		}
 		for _, have := range entries {
-			if o, ok := have.(object); ok && o["command"] == entry["command"] && o["matcher"] == entry["matcher"] {
+			if o, ok := have.(object); ok && same(o["command"], entry["command"]) && same(o["matcher"], entry["matcher"]) {
+				if entry["failClosed"] == true {
+					o["failClosed"] = true
+				}
 				return nil
 			}
 		}
@@ -60,12 +65,12 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 		return nil
 	}
 	for _, check := range enabled.Shell {
-		if err := add("beforeShellExecution", object{"command": hookCommand(check, "cursor")}); err != nil {
+		if err := add("beforeShellExecution", object{"command": hookCommand(check, "cursor"), "failClosed": true}); err != nil {
 			return nil, err
 		}
 	}
 	for _, check := range enabled.Edit {
-		if err := add("preToolUse", object{"command": hookCommand(check, "cursor"), "matcher": cursorEdits}); err != nil {
+		if err := add("preToolUse", object{"command": hookCommand(check, "cursor"), "matcher": cursorEdits, "failClosed": true}); err != nil {
 			return nil, err
 		}
 	}
@@ -110,26 +115,40 @@ func planClaudeCode(target string, enabled stackChecks) (func() error, error) {
 		}
 	}
 
-	memory := filepath.Join(target, "CLAUDE.md")
-	existing, err := os.ReadFile(memory)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
-	}
 	return func() error {
 		if err := writeJSON(file, config); err != nil {
 			return err
 		}
-		if strings.Contains(string(existing), "@AGENTS.md") {
+		return importRules(target)
+	}, nil
+}
+
+var importsRules = regexp.MustCompile(`(?m)^[ \t]*@(\./)?AGENTS\.md[ \t]*$`)
+
+// importRules makes CLAUDE.md import AGENTS.md, keeping what it says. It
+// runs after AGENTS.md is written: when CLAUDE.md is a link to that same
+// file, Claude Code already reads the rules and nothing is added.
+func importRules(target string) error {
+	memory := filepath.Join(target, "CLAUDE.md")
+	if rules, err := os.Stat(filepath.Join(target, "AGENTS.md")); err == nil {
+		if linked, err := os.Stat(memory); err == nil && os.SameFile(rules, linked) {
 			return nil
 		}
-		if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
-			existing = append(existing, '\n')
-		}
-		if len(existing) > 0 {
-			existing = append(existing, '\n')
-		}
-		return os.WriteFile(memory, append(existing, "@AGENTS.md\n"...), 0o644)
-	}, nil
+	}
+	existing, err := os.ReadFile(memory)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if importsRules.Match(unixLines(existing)) {
+		return nil
+	}
+	if len(existing) > 0 && !bytes.HasSuffix(existing, []byte("\n")) {
+		existing = append(existing, '\n')
+	}
+	if len(existing) > 0 {
+		existing = append(existing, '\n')
+	}
+	return os.WriteFile(memory, append(existing, "@AGENTS.md\n"...), 0o644)
 }
 
 // planGemini declares the checks under BeforeTool in .gemini/settings.json
@@ -192,7 +211,7 @@ func addGroup(file string, hooks object, event, matcher string, entries []object
 		return err
 	}
 	var own object
-	declared := map[any]bool{}
+	declared := map[string]bool{}
 	for _, item := range groups {
 		group, ok := item.(object)
 		if !ok || group["matcher"] != matcher {
@@ -204,13 +223,15 @@ func addGroup(file string, hooks object, event, matcher string, entries []object
 		inner, _ := group["hooks"].([]any)
 		for _, hook := range inner {
 			if h, ok := hook.(object); ok {
-				declared[h["command"]] = true
+				if command, ok := h["command"].(string); ok {
+					declared[command] = true
+				}
 			}
 		}
 	}
 	var missing []any
 	for _, entry := range entries {
-		if !declared[entry["command"]] {
+		if !declared[entry["command"].(string)] {
 			missing = append(missing, entry)
 		}
 	}
@@ -263,8 +284,19 @@ func list(file string, hooks object, event string) ([]any, error) {
 	return entries, nil
 }
 
+// same compares two JSON values that are expected to be strings; anything
+// else is never equal, so an entry apply does not understand is left alone.
+func same(a, b any) bool {
+	left, isString := a.(string)
+	right, alsoString := b.(string)
+	return (a == nil && b == nil) || (isString && alsoString && left == right)
+}
+
+// strictJSON reads one JSON value and nothing after it. Numbers keep their
+// digits, so a value apply does not touch is written back as it was.
 func strictJSON(data []byte, v any) error {
 	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.UseNumber()
 	if err := decoder.Decode(v); err != nil {
 		return err
 	}

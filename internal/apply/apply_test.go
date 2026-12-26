@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -158,7 +159,7 @@ func TestApplyShapesEachHarnessConfiguration(t *testing.T) {
 	}
 	mustUnmarshal(t, read(t, target, ".claude", "settings.json"), &claude)
 	groups := claude.Hooks["PreToolUse"]
-	if len(groups) != 2 || groups[0].Matcher != "Bash|PowerShell" || groups[1].Matcher != "Write|Edit|MultiEdit|NotebookEdit" {
+	if len(groups) != 2 || groups[0].Matcher != "Bash|PowerShell|Monitor" || groups[1].Matcher != "Write|Edit|MultiEdit|NotebookEdit" {
 		t.Fatalf("claude PreToolUse = %+v", groups)
 	}
 	if h := groups[0].Hooks; len(h) != 2 || h[0].Type != "command" || h[0].Command != "harness check pnpm-only --from claude-code" {
@@ -332,6 +333,146 @@ func TestApplyKeepsTheProjectsOwnTemplates(t *testing.T) {
 	mustRun(t, target, Options{Stacks: []string{"react"}, ForceESLintConfig: true})
 	if !exists(target, "eslint.config.js") {
 		t.Error("--force-eslint-config did not install the template")
+	}
+}
+
+// Cursor lets the action through when a hook is missing, crashes or times
+// out, unless the entry says failClosed.
+func TestCursorHooksFailClosed(t *testing.T) {
+	target := t.TempDir()
+	// An entry from an earlier install that lacks the option is corrected.
+	write(t, `{"version":1,"hooks":{"beforeShellExecution":[{"command":"harness check pnpm-only --from cursor"},{"command":"./mine.sh"}]}}`, target, ".cursor", "hooks.json")
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+
+	var cursor struct {
+		Hooks map[string][]struct {
+			Command    string
+			FailClosed bool
+		} `json:"hooks"`
+	}
+	mustUnmarshal(t, read(t, target, ".cursor", "hooks.json"), &cursor)
+	checked := 0
+	for event, entries := range cursor.Hooks {
+		for _, entry := range entries {
+			isCheck := strings.HasPrefix(entry.Command, "harness check ")
+			if isCheck {
+				checked++
+			}
+			if entry.FailClosed != isCheck {
+				t.Errorf("%s %q: failClosed = %v", event, entry.Command, entry.FailClosed)
+			}
+		}
+	}
+	if checked != 6 {
+		t.Errorf("%d checks declared, want 6", checked)
+	}
+}
+
+func TestClaudeMemoryLinkedToTheRulesKeepsTheRules(t *testing.T) {
+	target := t.TempDir()
+	write(t, "# project rules\n", target, "AGENTS.md")
+	if err := os.Link(filepath.Join(target, "AGENTS.md"), filepath.Join(target, "CLAUDE.md")); err != nil {
+		t.Skipf("cannot link files here: %v", err)
+	}
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+
+	for _, file := range []string{"AGENTS.md", "CLAUDE.md"} {
+		if got := read(t, target, file); !strings.Contains(got, "Reglas del stack React") {
+			t.Errorf("%s lost the rules:\n%.200s", file, got)
+		}
+	}
+}
+
+func TestClaudeMemoryNeedsARealImportLine(t *testing.T) {
+	for name, before := range map[string]string{
+		"a mention is not an import": "No uses `@AGENTS.md` aqui.\n",
+		"an import line is kept":     "# Mine\n\n  @AGENTS.md  \n",
+		"a relative import is kept":  "@./AGENTS.md\r\nmore\r\n",
+		"no final newline":           "# Mine",
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := t.TempDir()
+			write(t, before, target, "CLAUDE.md")
+			mustRun(t, target, Options{Stacks: []string{"node"}})
+			mustRun(t, target, Options{Stacks: []string{"node"}})
+
+			got := read(t, target, "CLAUDE.md")
+			if !strings.HasPrefix(got, before) {
+				t.Errorf("the existing text changed: %q", got)
+			}
+			if n := len(importsRules.FindAllString(strings.ReplaceAll(got, "\r\n", "\n"), -1)); n != 1 {
+				t.Errorf("%d import lines, want 1: %q", n, got)
+			}
+		})
+	}
+}
+
+func TestApplyWritesBackTheValuesItDoesNotTouch(t *testing.T) {
+	target := t.TempDir()
+	write(t, `{"big":12345678901234567890,"ratio":1.50,"env":{"A":"<b>&"},"hooks":{}}`, target, ".claude", "settings.json")
+	mustRun(t, target, Options{Stacks: []string{"node"}})
+
+	got := read(t, target, ".claude", "settings.json")
+	for _, want := range []string{"12345678901234567890", "1.50", `"<b>&"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s was rewritten:\n%s", want, got)
+		}
+	}
+}
+
+func TestApplyExtendsHooksItDoesNotUnderstand(t *testing.T) {
+	for _, file := range [][]string{{".claude", "settings.json"}, {".gemini", "settings.json"}, {".cursor", "hooks.json"}} {
+		target := t.TempDir()
+		odd := `{"hooks":{"PreToolUse":[{"matcher":"Bash|PowerShell|Monitor","hooks":[{"command":{"a":1}},7]},"x"],"BeforeTool":[{"matcher":"run_shell_command","hooks":[{"command":["a"]}]}],"beforeShellExecution":[{"command":{"a":1}},{"command":["harness"],"matcher":{}}]}}`
+		write(t, odd, append([]string{target}, file...)...)
+
+		mustRun(t, target, Options{Stacks: []string{"node"}})
+		if got := commands(t, append([]string{target}, file...)...); len(got) != 4 {
+			t.Errorf("%s declares %d hooks, want 4: %v", file[0], len(got), got)
+		}
+	}
+}
+
+func TestAStackNamedTwiceCountsOnce(t *testing.T) {
+	once, twice := t.TempDir(), t.TempDir()
+	mustRun(t, once, Options{Stacks: []string{"react", "node"}})
+	mustRun(t, twice, Options{Stacks: []string{"react", "node", "react"}})
+
+	for _, file := range [][]string{{"AGENTS.md"}, {".claude", "settings.json"}} {
+		if read(t, append([]string{once}, file...)...) != read(t, append([]string{twice}, file...)...) {
+			t.Errorf("%s differs when a stack is repeated", filepath.Join(file...))
+		}
+	}
+}
+
+func TestApplyKeepsTheGitHooksTheProjectAlreadyUses(t *testing.T) {
+	git := func(dir string, args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+
+	fresh, husky := t.TempDir(), t.TempDir()
+	git(fresh, "init", "-q")
+	git(husky, "init", "-q")
+	git(husky, "config", "core.hooksPath", ".husky")
+
+	mustRun(t, fresh, Options{Stacks: []string{"react"}})
+	if got := git(fresh, "config", "--get", "core.hooksPath"); got != ".githooks" {
+		t.Errorf("core.hooksPath = %q, want .githooks", got)
+	}
+
+	var out bytes.Buffer
+	if err := Run(repo, Options{Stacks: []string{"react"}, Target: husky}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := git(husky, "config", "--get", "core.hooksPath"); got != ".husky" {
+		t.Errorf("core.hooksPath = %q, want .husky, which the project already used", got)
+	}
+	if !strings.Contains(out.String(), ".husky") {
+		t.Errorf("the output does not say the hooks path was kept: %s", out.String())
 	}
 }
 
