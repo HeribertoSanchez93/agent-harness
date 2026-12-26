@@ -104,7 +104,7 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	if err := os.MkdirAll(opts.Target, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(opts.Target, "AGENTS.md"), rules, 0o644); err != nil {
+	if err := writeFile(opts.Target, filepath.Join(opts.Target, "AGENTS.md"), rules, 0o644, false); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "  AGENTS.md")
@@ -244,7 +244,7 @@ func copyTemplates(files fs.FS, stack string, opts Options, out io.Writer) (gitH
 		if _, err := os.Stat(dest); err == nil && !file.overwrite {
 			continue
 		}
-		if err := copyFile(files, path.Join(from, file.name), dest, 0o644, out); err != nil {
+		if err := copyFile(files, path.Join(from, file.name), opts.Target, dest, 0o644, false, out); err != nil {
 			return false, err
 		}
 	}
@@ -265,7 +265,7 @@ func copyTemplates(files fs.FS, stack string, opts Options, out io.Writer) (gitH
 				continue
 			}
 			dest := filepath.Join(opts.Target, filepath.FromSlash(dir.name), entry.Name())
-			if err := copyFile(files, path.Join(from, dir.name, entry.Name()), dest, dir.mode, out); err != nil {
+			if err := copyFile(files, path.Join(from, dir.name, entry.Name()), opts.Target, dest, dir.mode, true, out); err != nil {
 				return false, err
 			}
 			gitHooks = gitHooks || dir.name == ".githooks"
@@ -275,8 +275,9 @@ func copyTemplates(files fs.FS, stack string, opts Options, out io.Writer) (gitH
 }
 
 // copyFile writes a template with LF line endings; a template the stack does
-// not have is skipped.
-func copyFile(files fs.FS, from, dest string, mode os.FileMode, out io.Writer) error {
+// not have is skipped. force gives the file its mode even when the project
+// already has it: the git hooks and the CI workflows are the harness's own.
+func copyFile(files fs.FS, from, target, dest string, mode os.FileMode, force bool, out io.Writer) error {
 	data, err := fs.ReadFile(files, from)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -284,14 +285,7 @@ func copyFile(files fs.FS, from, dest string, mode os.FileMode, out io.Writer) e
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(dest, unixLines(data), mode); err != nil {
-		return err
-	}
-	// WriteFile keeps the mode of a file that already existed.
-	if err := os.Chmod(dest, mode); err != nil {
+	if err := writeFile(target, dest, unixLines(data), mode, force); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "  %s\n", strings.TrimPrefix(from, "stacks/"))

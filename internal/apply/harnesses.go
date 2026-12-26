@@ -83,17 +83,14 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 		}
 	}
 	return func() error {
-		if err := writeJSON(file, config); err != nil {
+		if err := writeJSON(target, file, config); err != nil {
 			return err
 		}
 		if enabled.postEditLint == nil {
 			return nil
 		}
 		script := filepath.Join(target, filepath.FromSlash(lintFeedback))
-		if err := os.MkdirAll(filepath.Dir(script), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(script, enabled.postEditLint, 0o755)
+		return writeFile(target, script, enabled.postEditLint, 0o755, true)
 	}, nil
 }
 
@@ -119,7 +116,7 @@ func planClaudeCode(target string, enabled stackChecks) (func() error, error) {
 	}
 
 	return func() error {
-		if err := writeJSON(file, config); err != nil {
+		if err := writeJSON(target, file, config); err != nil {
 			return err
 		}
 		return importRules(target)
@@ -151,7 +148,7 @@ func importRules(target string) error {
 	if len(existing) > 0 {
 		existing = append(existing, '\n')
 	}
-	return os.WriteFile(memory, append(existing, "@AGENTS.md\n"...), 0o644)
+	return writeFile(target, memory, append(existing, "@AGENTS.md\n"...), 0o644, false)
 }
 
 // planGemini declares the checks under BeforeTool in .gemini/settings.json
@@ -202,7 +199,7 @@ func planGemini(target string, enabled stackChecks) (func() error, error) {
 	default:
 		return nil, fmt.Errorf("%s: \"context.fileName\" is neither a name nor a list", file)
 	}
-	return func() error { return writeJSON(file, config) }, nil
+	return func() error { return writeJSON(target, file, config) }, nil
 }
 
 // addGroup adds the hooks to the group of the event that has this matcher,
@@ -254,15 +251,17 @@ func addGroup(file string, hooks object, event, matcher string, entries []object
 }
 
 // readHooks reads a configuration file and its "hooks" object. A missing
-// file is an empty configuration; one that cannot be read is an error, so it
-// is never replaced.
+// file is an empty configuration. One that is there and cannot be read as an
+// object is an error, an empty one included, so it is never replaced.
 func readHooks(file string) (config, hooks object, err error) {
 	data, err := os.ReadFile(file)
 	switch {
-	case errors.Is(err, fs.ErrNotExist) || (err == nil && len(bytes.TrimSpace(data)) == 0):
+	case errors.Is(err, fs.ErrNotExist):
 		config = object{}
 	case err != nil:
 		return nil, nil, err
+	case len(bytes.TrimSpace(data)) == 0:
+		return nil, nil, fmt.Errorf("%s is empty; write {} in it or remove it and run apply again", file)
 	default:
 		if err := strictJSON(data, &config); err != nil || config == nil {
 			return nil, nil, fmt.Errorf("%s is not a JSON object apply can extend (%v); fix it or move it away and run apply again", file, err)
@@ -309,7 +308,7 @@ func strictJSON(data []byte, v any) error {
 	return nil
 }
 
-func writeJSON(file string, config object) error {
+func writeJSON(target, file string, config object) error {
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
@@ -317,8 +316,5 @@ func writeJSON(file string, config object) error {
 	if err := encoder.Encode(config); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(file, out.Bytes(), 0o644)
+	return writeFile(target, file, out.Bytes(), 0o644, false)
 }

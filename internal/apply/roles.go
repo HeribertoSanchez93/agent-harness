@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -102,21 +101,14 @@ func writeReviewRules(target string, rules []review.Rule) error {
 	if err != nil {
 		return err
 	}
-	return writeFile(filepath.Join(target, filepath.FromSlash(reviewRulesFile)), append(data, '\n'))
+	return writeFile(target, filepath.Join(target, filepath.FromSlash(reviewRulesFile)), append(data, '\n'), 0o644, false)
 }
 
 func writeRoles(target, dir string, roles []role) error {
 	for _, role := range roles {
-		if err := writeFile(filepath.Join(target, filepath.FromSlash(dir), role.name+".md"), role.text); err != nil {
+		if err := writeFile(target, filepath.Join(target, filepath.FromSlash(dir), role.name+".md"), role.text, 0o644, false); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func writeFile(file string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(file, data, 0o644)
 }
