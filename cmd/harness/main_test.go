@@ -59,6 +59,47 @@ func TestCheckAnswersInTheCursorFormat(t *testing.T) {
 	}
 }
 
+// Claude Code blocks on exit code 2 and reads the reason from stderr. An
+// allowed action answers nothing, so Claude Code's own permission flow decides.
+func TestCheckAnswersInTheClaudeCodeFormat(t *testing.T) {
+	tests := []struct {
+		name     string
+		check    string
+		stdin    string
+		wantCode int
+	}{
+		{"allowed command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"pnpm install"}}`, 0},
+		{"denied command", "pnpm-only", `{"tool_name":"Bash","tool_input":{"command":"npm install"}}`, 2},
+		{"denied write", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		// Claude Code sends absolute paths.
+		{"denied write, absolute path", "use-effect", `{"tool_name":"Write","cwd":"/Users/sarah/proj","tool_input":{"file_path":"/Users/sarah/proj/src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"denied write, windows path", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"C:\\Users\\PC\\proj\\src\\App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"allowed write, absolute path", "use-effect", `{"tool_name":"Write","tool_input":{"file_path":"/Users/sarah/proj/docs/notes.md","content":"useEffect(() => {})"}}`, 0},
+		{"denied lint config, absolute path", "lint-config", `{"tool_name":"Edit","tool_input":{"file_path":"/Users/sarah/proj/eslint.config.js","old_string":"a","new_string":"b"}}`, 2},
+		{"denied lockfile, windows path", "pnpm-only", `{"tool_name":"Write","tool_input":{"file_path":"C:\\proj\\yarn.lock","content":""}}`, 2},
+		{"denied notebook edit", "lint-config", `{"tool_name":"NotebookEdit","tool_input":{"notebook_path":"eslint.config.js","new_source":"x"}}`, 2},
+		{"empty input", "pnpm-only", "", 2},
+		{"malformed input", "use-effect", "{broken", 2},
+		{"tool input that is not an object", "pnpm-only", `{"tool_input":"x"}`, 2},
+		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runHarness(t, tt.stdin, "check", tt.check, "--from", "claude-code")
+			if got.code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d\nstderr: %s", got.code, tt.wantCode, got.stderr)
+			}
+			if got.stdout != "" {
+				t.Errorf("stdout = %q, want nothing", got.stdout)
+			}
+			if denied := tt.wantCode == 2; denied != (strings.TrimSpace(got.stderr) != "") {
+				t.Errorf("stderr = %q; a denial needs a reason and an allowed action none", got.stderr)
+			}
+		})
+	}
+}
+
 func TestFlagSpellingsAndPositions(t *testing.T) {
 	stdin := `{"tool_input":{"command":"npm install"}}`
 	for _, args := range [][]string{

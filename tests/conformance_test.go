@@ -15,6 +15,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -199,12 +200,21 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// A runner executes one implementation of the hooks with the Cursor contract:
-// JSON on stdin, exit code 0, and a JSON object with a "permission" field.
+// A runner executes one implementation of the hooks, speaking the contract of
+// one harness: it gives the hook the case on stdin and reads the verdict from
+// what the hook answers.
 type runner struct {
 	name    string
 	legacy  bool // gives the Legacy verdict of a case that has one
 	command func(c hookCase) (*exec.Cmd, error)
+	read    func(answer hookAnswer) (string, error)
+}
+
+// hookAnswer is everything a harness can read a decision from.
+type hookAnswer struct {
+	exitCode int
+	stdout   []byte
+	stderr   []byte
 }
 
 // want is the verdict the runner must give for the case.
@@ -215,24 +225,65 @@ func (r runner) want(c hookCase) string {
 	return c.Expect
 }
 
+// goCheck returns the command that runs the Go binary for the case, answering
+// in the format of the given harness.
+func goCheck(harness string) func(c hookCase) (*exec.Cmd, error) {
+	return func(c hookCase) (*exec.Cmd, error) {
+		check, ok := goChecks[c.Check]
+		if !ok {
+			return nil, fmt.Errorf("no Go check registered for %q", c.Check)
+		}
+		args := []string{"check", check, "--from", harness}
+		if len(c.ProductDirs) > 0 {
+			args = append(args, "--product-dirs", strings.Join(c.ProductDirs, ","))
+		}
+		return exec.Command(harnessBin, args...), nil
+	}
+}
+
 var runners = []runner{
-	{name: "bash", legacy: true, command: func(c hookCase) (*exec.Cmd, error) {
+	{name: "bash", legacy: true, read: cursorVerdict, command: func(c hookCase) (*exec.Cmd, error) {
 		// path.Join, not filepath.Join: bash needs forward slashes on Windows.
 		cmd := exec.Command("bash", path.Join(hooksDir, c.Check+".sh"))
 		cmd.Dir = repoRoot
 		return cmd, nil
 	}},
-	{name: "go", command: func(c hookCase) (*exec.Cmd, error) {
-		check, ok := goChecks[c.Check]
-		if !ok {
-			return nil, fmt.Errorf("no Go check registered for %q", c.Check)
-		}
-		args := []string{"check", check, "--from", "cursor"}
-		if len(c.ProductDirs) > 0 {
-			args = append(args, "--product-dirs", strings.Join(c.ProductDirs, ","))
-		}
-		return exec.Command(harnessBin, args...), nil
-	}},
+	{name: "go", read: cursorVerdict, command: goCheck("cursor")},
+	{name: "claude-code", read: claudeCodeVerdict, command: goCheck("claude-code")},
+}
+
+// cursorVerdict reads the contract of Cursor and Grok Build: exit code 0 and
+// a JSON object on stdout with a "permission" field.
+func cursorVerdict(answer hookAnswer) (string, error) {
+	if answer.exitCode != 0 {
+		return "", fmt.Errorf("hook exited with %d\nstderr: %s", answer.exitCode, answer.stderr)
+	}
+
+	var response struct {
+		Permission string `json:"permission"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(answer.stdout), &response); err != nil {
+		return "", fmt.Errorf("hook output is not JSON: %q", answer.stdout)
+	}
+	if response.Permission != verdictAllow && response.Permission != verdictDeny {
+		return "", fmt.Errorf("unknown permission in hook output: %q", answer.stdout)
+	}
+	return response.Permission, nil
+}
+
+// claudeCodeVerdict reads the contract of Claude Code as Claude Code does:
+// exit code 2 blocks the tool call and gives stderr to the model, and exit
+// code 0 without output leaves the decision to its own permission flow. Any
+// other answer would not block, so it is an error here.
+func claudeCodeVerdict(answer hookAnswer) (string, error) {
+	switch {
+	case answer.exitCode == 2 && len(bytes.TrimSpace(answer.stderr)) > 0 && len(answer.stdout) == 0:
+		return verdictDeny, nil
+	case answer.exitCode == 0 && len(answer.stdout) == 0 && len(answer.stderr) == 0:
+		return verdictAllow, nil
+	}
+	return "", fmt.Errorf("answer Claude Code would not read as a decision: exit %d\nstdout: %q\nstderr: %q",
+		answer.exitCode, answer.stdout, answer.stderr)
 }
 
 func (r runner) verdict(c hookCase) (string, error) {
@@ -242,24 +293,19 @@ func (r runner) verdict(c hookCase) (string, error) {
 	}
 	cmd.Stdin = bytes.NewReader(c.payload())
 
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
-	stdout, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("hook failed: %v\nstderr: %s", err, stderr.String())
+	answer := hookAnswer{}
+	if err := cmd.Run(); err != nil {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) {
+			return "", fmt.Errorf("hook did not run: %v", err)
+		}
+		answer.exitCode = exit.ExitCode()
 	}
-
-	var response struct {
-		Permission string `json:"permission"`
-	}
-	if err := json.Unmarshal(bytes.TrimSpace(stdout), &response); err != nil {
-		return "", fmt.Errorf("hook output is not JSON: %q", stdout)
-	}
-	if response.Permission != verdictAllow && response.Permission != verdictDeny {
-		return "", fmt.Errorf("unknown permission in hook output: %q", stdout)
-	}
-	return response.Permission, nil
+	answer.stdout, answer.stderr = stdout.Bytes(), stderr.Bytes()
+	return r.read(answer)
 }
 
 func TestCases(t *testing.T) {

@@ -37,7 +37,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "harness: unknown harness %q; the action is denied\n", harness)
 		return exitDenied
 	}
-	return adapter.Respond(stdout, evaluate(name, settings, adapter, stdin))
+	return adapter.Respond(stdout, stderr, evaluate(name, settings, adapter, stdin))
 }
 
 // evaluate never lets an action through by accident: every failure, including

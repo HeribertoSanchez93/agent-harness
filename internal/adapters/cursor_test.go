@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"bytes"
+	"io"
 	"reflect"
 	"testing"
 
@@ -103,12 +104,23 @@ func TestCursorRespond(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if code := (Cursor{}).Respond(&out, tt.verdict); code != 0 {
+			if code := (Cursor{}).Respond(&out, io.Discard, tt.verdict); code != 0 {
 				t.Errorf("exit code = %d, want 0", code)
 			}
 			if out.String() != tt.want {
 				t.Errorf("output = %q, want %q", out.String(), tt.want)
 			}
 		})
+	}
+}
+
+// The argument names of a notebook edit are read for every harness.
+func TestCursorDecodeReadsNotebookEdits(t *testing.T) {
+	got, err := (Cursor{}).Decode([]byte(`{"tool_input":{"notebook_path":"src/demo.ipynb","new_source":"useEffect()"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Paths) != 1 || got.Paths[0] != "src/demo.ipynb" || got.Content != "useEffect()" {
+		t.Errorf("action = %+v, want the notebook path and its new source", got)
 	}
 }

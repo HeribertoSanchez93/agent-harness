@@ -1,7 +1,7 @@
 # portable-harness
 
 Objetivo: que las reglas y cercas de agent-harness se cumplan igual en cualquier arnés (Cursor / Grok Build, Claude Code, Codex, Gemini CLI). Diseño completo: `docs/propuesta-portabilidad.md`.
-Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, fusionada en el PR 15) · `feature/close-leaks` (fase 3, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
+Ramas: `feature/conformance-tests` (fase 1, fusionada en el PR 14) · `feature/go-checks` (fase 2, fusionada en el PR 15) · `feature/close-leaks` (fase 3, fusionada en el PR 16) · `feature/claude-adapter` (fase 4, desde `develop`). Entrega: `ask-on-risk`, un PR por fase. Pruebas: `./tests/run.sh`.
 
 ## Specs
 
@@ -26,7 +26,14 @@ Fase 3 (cierre de fugas, sección 7 de la propuesta):
 - **S13** (suposición) Las correcciones se hacen solo en Go. Los scripts bash no se tocan: cada fila cerrada lleva `"legacy":"allow"`, que fija que el script todavía la permite. Los proyectos destino no reciben las correcciones hasta que se distribuya el binario.
 - **S14** Las fugas que se descubran y no se cierren en esta fase quedan registradas en `bypass.jsonl`.
 
-Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 4 adaptador Claude Code · 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
+Fase 4 (adaptador Claude Code, fila 4 de la sección 10 de la propuesta):
+
+- **S15** "Misma tabla de casos, mismo veredicto": `harness check <nombre> --from claude-code` da, para cada fila de `cases.jsonl` y de `bypass.jsonl`, el mismo veredicto que `--from cursor`.
+- **S16** Contrato de Claude Code (`PreToolUse`, verificado en su documentación el 2026-12-25): denegar es salida 2 con el motivo en stderr. Entrada vacía, JSON inválido, check desconocido = salida 2.
+- **S17** (suposición) Permitir es no decidir: salida 0 sin respuesta, para no quitarle al usuario la pregunta de confirmación de Claude Code (corregido en L29).
+- **S18** (suposición) Esta fase no instala `.claude/settings.json` en los proyectos destino: el binario todavía no se distribuye (igual que S9 y S13). El README muestra cómo se declara.
+
+Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 5 adaptadores Codex y Gemini CLI · 6 núcleo neutral y perfiles · 7 roles como archivos · 8 capa de portafolio.
 
 ## Tasks
 
@@ -44,6 +51,9 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - [x] **T12** (S10) `shell-bypass`: `git commit -n`, `core.hooksPath` en cualquier posición, redirecciones, `cp` / `mv` — inline — commit `98eae8a`
 - [x] **T13** (S10, S12) Carpetas de producto configurables — inline — commit `98eae8a`
 - [x] **T14** (S10–S14) README y propuesta al día — inline — commit de documentación siguiente a `98eae8a`
+- [x] **T15** (S15–S17) Adaptador `claude-code`; los adaptadores pueden responder por stderr — inline — RED: `undefined: ClaudeCode`; GREEN: pruebas de `internal/adapters` y `cmd/harness`
+- [x] **T16** (S15) La tabla de casos corre contra el adaptador como tercer ejecutor — inline — 186 casos y 11 fugas iguales en `bash`, `go` y `claude-code`
+- [x] **T17** (S16–S18) README al día — inline
 
 ## Log
 
@@ -73,3 +83,7 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - **L24** (2026-12-25) Tercera pasada del verificador sobre `a5b94f8`: lo de L22 quedó corregido (33 sondas). Hallazgos nuevos, de las mismas clases: (1) regresión: un here-document cuyo delimitador no aparece (`EOF)` dentro de `$(...)`) se extiende hasta el final y una comilla del cuerpo se emparejaba con otra de más abajo, escondiendo el comando intermedio; (2) `readonly` / `local GIT_CONFIG_KEY_0=core.hooksPath`, y las formas reales de PowerShell (`$env:X = "..."`) y de `setx`; (3) edición en el sitio detrás de otras letras (`perl -Wpi`, `sed -bi`); (4) `git clone -ccore.hooksPath=x`, `-qc`, `--conf=`.
 - **L25** (2026-12-25) Correcciones, con reglas en lugar de listas de casos: el cuerpo de un here-document se lee entero y además línea por línea; la opción de edición en el sitio se busca recorriendo el grupo de letras hasta la primera que lleva valor; la opción de ajuste de git se reconoce agrupada, abreviada o con el valor pegado; las variables `GIT_CONFIG_*` valen con cualquier programa que defina variables. Evidencia: 42 sondas de esta pasada, 37 de la segunda y 53 de la primera correctas; `bash tests/run.sh` en 0 con 185 casos y 11 fugas abiertas; 756 líneas contra `develop`: 0 de `deny` a `allow`; 225 ejecuciones habituales sin denegaciones nuevas. Falsos positivos aceptados: `git log -c core.hooksPath=x` y rutas `.git/config` fuera del repositorio.
 - **L26** (2026-12-25) Revisión nativa (lentes riesgo y fiabilidad) sobre los commits de la fase 3, con consentimiento del usuario. Un hallazgo bloqueante, coincidente en ambas lentes: `bash --rcfile /dev/null -c "npm install"` se permitía y `develop` lo denegaba (el valor de la opción larga se tomaba por un script). Corregido en `a1ca19c` (15 líneas, tres pruebas y una fila); el validador de la revisión lo aprobó. Hallazgos no bloqueantes, pendientes como trabajo aparte: `git commit -S -n` y `-u -n` (el valor de `-S` / `-u` es opcional y pegado); la letra `t` como valor pegado de otra opción en `cp -St`; `core.hooksPath` por un archivo de configuración indirecto (`GIT_CONFIG_GLOBAL`, `include.path`); falsa denegación de `git commit -m "$(cat <<EOF ... EOF)"` cuando una línea del mensaje empieza por `npm`; `--product-dirs` aceptado sin efecto por `pnpm-only` y `lint-config`; el mensaje de `--from` sin valor cambió de texto; patrón vacío con `Settings` sin directorios.
+- **L27** (2026-12-25) Petición del usuario: "Arrancá la fase 4". Antes: "Seguí el orden" (fases 4 y 5 adaptadores, tabla de esfuerzo en la fase 6). El PR 16 (fase 3) quedó fusionado en `develop` (`97c1d3b`).
+- **L28** (2026-12-25) Decisiones de la fase 4: se deniega con salida 2 y stderr, no con el JSON `hookSpecificOutput`, porque es el mecanismo que no depende de que Claude Code interprete stdout; permitir no emite nada (S17). La interfaz `Adapter.Respond` recibe stdout y stderr. La lectura de la entrada es común a los dos adaptadores; se añaden `notebook_path` y `new_source` (`NotebookEdit`), que también amplían lo que lee el adaptador de Cursor. Riesgo conocido: Claude Code no bloquea si el hook falla con un código distinto de 2 (binario ausente). Evidencia: `bash tests/run.sh` en 0; 186 casos y 11 fugas con el mismo veredicto en los tres ejecutores.
+- **L29** (2026-12-25) Verificación independiente de `877717e`: S15–S18 correctas (197 filas con el mismo veredicto en ambos adaptadores, 109 sondas del contrato, sin regresión en el adaptador de Cursor salvo `NotebookEdit`, que ahora se lee). Un hallazgo bloqueante, solo de documentación: se afirmaba que responder `allow` se saltaría las reglas `deny` del usuario. Comprobado en la documentación de Claude Code: `allow` solo omite la pregunta de confirmación; las reglas `deny` y `ask` se evalúan igual. Corregidos README, comentario y S17; también que la salida 2 no es la única forma de bloquear. Pendientes anotados, anteriores a esta fase: el analizador tarda de forma cuadrática con miles de here-documents sin cerrar (4000 en 1,2 s, 30000 no termina en 20 s; si supera el tiempo límite del hook, Claude Code no bloquea); `useEffect` en `SRC\\App.tsx` se permite; un `Edit` que solo quita un `useEffect` se deniega; `{}` y un `command` que no es texto se permiten.
+- **L30** (2026-12-25) Revisión nativa de la fase 4 (lentes riesgo y fiabilidad), con consentimiento del usuario: aprobada sin hallazgos bloqueantes. Avisos atendidos con pruebas: rutas absolutas, que es como las envía Claude Code (POSIX y Windows: se deniegan y permiten igual que las relativas), y los nombres de `NotebookEdit` en el adaptador de Cursor. Los fallos de argumentos ya terminaban en salida 2 (`TestUnusableInvocationIsDenied`). Pendiente anotado: una ruta absoluta cuyo directorio padre se llame `src` o `app` (por ejemplo `/home/app/proyecto/docs/x.tsx`) cuenta como código de producto, porque no se usa el `cwd` para relativizarla.

@@ -18,13 +18,15 @@ type Adapter interface {
 	// understood, and the caller must deny it.
 	Decode(input []byte) (checks.Action, error)
 
-	// Respond writes the verdict in the harness's format and returns the
-	// process exit code that goes with it.
-	Respond(w io.Writer, v checks.Verdict) (exitCode int)
+	// Respond writes the verdict where and how the harness reads it, on
+	// stdout or on stderr, and returns the process exit code that goes with
+	// it.
+	Respond(stdout, stderr io.Writer, v checks.Verdict) (exitCode int)
 }
 
 var registry = map[string]Adapter{
-	"cursor": Cursor{},
+	"cursor":      Cursor{},
+	"claude-code": ClaudeCode{},
 }
 
 // Lookup returns the adapter registered under name.
