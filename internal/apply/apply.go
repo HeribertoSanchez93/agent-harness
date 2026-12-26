@@ -27,6 +27,9 @@ type Options struct {
 	// Harnesses narrows the installation; empty installs every harness.
 	Harnesses         []string
 	ForceESLintConfig bool
+	// Deploy names the profile in profiles/deploy added to the rules; empty
+	// leaves the rules without a provider of deployment.
+	Deploy string
 }
 
 // stackChecks is stacks/<stack>/checks.json: the checks a stack turns on.
@@ -68,16 +71,34 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if opts.Deploy != "" {
+		deploy, err := readProfile(files, "deploy", opts.Deploy)
+		if err != nil {
+			return err
+		}
+		rules = append(append(rules, "\n---\n\n"...), deploy...)
+	}
 
 	// Each harness reads its existing configuration before anything is
 	// written, so a file that cannot be read stops the whole installation.
 	var writes []func() error
-	for _, install := range installers {
+	models := make([]func() (bool, error), len(installers))
+	for i, install := range installers {
 		write, err := install.plan(opts.Target, enabled)
 		if err != nil {
 			return err
 		}
 		writes = append(writes, write)
+		if install.models == nil {
+			continue
+		}
+		profile, err := readProfile(files, "models", install.models.profile)
+		if err != nil {
+			return err
+		}
+		if models[i], err = install.models.plan(opts.Target, profile); err != nil {
+			return err
+		}
 	}
 
 	if err := os.MkdirAll(opts.Target, 0o755); err != nil {
@@ -109,6 +130,16 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		}
 		if len(roles) > 0 {
 			fmt.Fprintf(out, "  roles: %s/\n", installers[i].agents)
+		}
+		if models[i] == nil {
+			continue
+		}
+		wrote, err := models[i]()
+		if err != nil {
+			return err
+		}
+		if wrote {
+			fmt.Fprintf(out, "  models: %s -> %s\n", installers[i].models.profile, installers[i].models.file)
 		}
 	}
 	if gitHooks {

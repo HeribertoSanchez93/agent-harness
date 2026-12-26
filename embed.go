@@ -6,5 +6,5 @@ import "embed"
 
 // Files holds base/ and stacks/ as they are in this repository.
 //
-//go:embed all:base all:stacks
+//go:embed all:base all:stacks all:profiles
 var Files embed.FS

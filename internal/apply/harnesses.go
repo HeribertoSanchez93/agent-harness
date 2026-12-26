@@ -18,12 +18,14 @@ type installer struct {
 	name   string
 	agents string // where the harness looks for the project's agents
 	plan   func(target string, enabled stackChecks) (write func() error, err error)
+	// models is nil while the harness has no profile of models.
+	models *modelsTarget
 }
 
 var installers = []installer{
-	{"cursor", ".cursor/agents", planCursor},
-	{"claude-code", ".claude/agents", planClaudeCode},
-	{"gemini", ".gemini/agents", planGemini},
+	{"cursor", ".cursor/agents", planCursor, &modelsTarget{"xai", cursorModelsFile, planCursorModels}},
+	{"claude-code", ".claude/agents", planClaudeCode, &modelsTarget{"anthropic", "CLAUDE.md", planClaudeModels}},
+	{"gemini", ".gemini/agents", planGemini, nil},
 }
 
 type object = map[string]any

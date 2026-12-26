@@ -1,7 +1,7 @@
 // Command harness runs the agent-harness checks for any AI harness.
 //
 //	harness check <name> --from <harness>
-//	harness apply [--harness <list>] <stack>... <project>
+//	harness apply [--harness <list>] [--deploy <profile>] <stack>... <project>
 //	harness review [--rules <file>] [--report <file>] [<project>]
 //
 // check reads the hook input from stdin and answers in the format of the
@@ -29,7 +29,7 @@ const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness> [--product-dirs <dir,dir>]"
 
-const applyUsage = "usage: harness apply [--harness <name,name>] [--force-eslint-config] <stack>... <project>"
+const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--force-eslint-config] <stack>... <project>"
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -66,7 +66,7 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 		err = apply.Run(agentharness.Files, opts, stdout)
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "harness apply: %v\n%s\navailable harnesses: %s\n", err, applyUsage, strings.Join(apply.Harnesses(), ", "))
+		fmt.Fprintf(stderr, "harness apply: %v\n%s\navailable harnesses: %s\navailable deploy profiles: %s\n", err, applyUsage, strings.Join(apply.Harnesses(), ", "), strings.Join(apply.DeployProfiles(agentharness.Files), ", "))
 		// The same code as a denial: a hook that runs apply by mistake blocks.
 		return exitDenied
 	}
@@ -74,7 +74,7 @@ func runApply(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// parseApplyArgs reads `[--harness <list>] [--force-eslint-config]
+// parseApplyArgs reads `[--harness <list>] [--deploy <profile>] [--force-eslint-config]
 // <stack>... <project>`; the last positional argument is the project.
 func parseApplyArgs(args []string) (apply.Options, error) {
 	var opts apply.Options
@@ -97,6 +97,17 @@ func parseApplyArgs(args []string) (apply.Options, error) {
 			}
 			if len(opts.Harnesses) == 0 {
 				return opts, fmt.Errorf("--harness names no harness")
+			}
+		case flag == "--deploy":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--deploy needs a profile")
+				}
+				i++
+				value = args[i]
+			}
+			if opts.Deploy = strings.TrimSpace(value); opts.Deploy == "" {
+				return opts, fmt.Errorf("--deploy needs a profile")
 			}
 		case args[i] == "--force-eslint-config":
 			opts.ForceESLintConfig = true

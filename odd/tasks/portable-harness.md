@@ -63,7 +63,14 @@ Fase 7, roles como archivos e informe del Reviewer (rama `feature/roles`; propue
 - **S35** Las palabras clave de paralelismo de `base/AGENTS.md` se reemplazan por una regla neutral (máximo 3 frentes; un cuarto con confirmación).
 - **S36** El CI de las plantillas corre `harness review` (decisión del usuario: "Al CI"). Solo en pull requests y sobre el commit propuesto.
 
-Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 6b núcleo neutral y perfiles · 8 capa de portafolio.
+Fase 6b (núcleo neutral y perfiles; criterio de la propuesta: "Ninguna mención a proveedores en `core/`"):
+
+- **S37** `base/AGENTS.md`, `base/roles/`, `base/review.json` y el `AGENTS.md` de cada stack no nombran proveedor de modelos ni de despliegue; la base tampoco nombra un arnés. Los cuatro niveles conservan su criterio y un esfuerzo relativo.
+- **S38** `profiles/models/<proveedor>.md` traduce los niveles a modelos. `harness apply` deja a cada arnés solo el de su proveedor, en un lugar que solo ese arnés lee, y `AGENTS.md` no recibe ninguno ("cada archivo de entrada trae solo la tabla de niveles de su proveedor").
+- **S39** `profiles/deploy/<nombre>.md` dice de dónde sale el entorno previo; `harness apply --deploy <nombre>` lo añade a `AGENTS.md`. Sin la opción las reglas quedan sin proveedor. Un nombre desconocido se rechaza sin escribir nada.
+- Supuestos míos, no pedidos: la carpeta se llama `base/` y no `core/`; los perfiles son Markdown y no YAML, porque su único lector es el agente; no hay perfil de modelos para Gemini CLI ni Codex; no hay perfiles de CI ni `harness verify`.
+
+Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la propuesta): 8 capa de portafolio.
 
 ## Tasks
 
@@ -92,6 +99,7 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - [x] **T23** (S30, S31, S35) Roles en `base/roles/` e instalación por arnés; regla neutral de paralelismo — inline — RED: `undefined: readRoles` (compilación); GREEN: `bash tests/run.sh` en 0 — commit siguiente a `e64de60`
 - [x] **T24** (S32, S33, S34) Listas de reglas, `internal/review` y `harness review` — inline — RED: `undefined: Rule` (compilación); GREEN: `bash tests/run.sh` en 0 — commits `e64de60` y el siguiente
 - [x] **T25** (S36) Trabajo `review` en `stacks/react/.github/workflows/ci.yml` — inline — prueba `TestTheInstalledCIChecksTheReviewersReport`; ejecución real en GitHub Actions sin verificar
+- [x] **T26** (S37–S39) Reglas neutrales, perfiles de modelos y de despliegue, `--deploy` — inline — RED: `unknown field Deploy in struct literal of type Options` (compilación); GREEN: `bash tests/run.sh` en 0 — commit `38e1a77`; revisión nativa: riesgo medio, no corresponde (`under_budget`)
 
 ## Log
 
@@ -142,3 +150,5 @@ Fases siguientes (specs por definir al abrir cada una, ver sección 10 de la pro
 - **L45** (2026-12-26) Pregunté dónde conectar `harness review`; usuario: "Al CI". El repositorio es privado (`gh repo view`: PRIVATE), así que el CI de otro proyecto necesita un token; lo planteé y el usuario respondió "pero aqui si puedes probar no? es mio al fin y al cabo". Hecho con el secreto `AGENT_HARNESS_TOKEN`, que crea y carga el usuario. Diseño: el proyecto y `agent-harness` se clonan en carpetas hermanas para que los archivos del arnés no cuenten como cambios; se revisa `pull_request.head.sha` y no el commit de merge; solo en pull requests. Sin verificar: la ejecución en GitHub Actions. Avast retuvo el binario recién compilado en la simulación manual y en `go test ./tests` (salida 124 por tiempo); los demás paquetes pasaron. Risk: item 5 (CI que se instala en los proyectos).
 - **L46** (2026-12-26) Con Avast en pausa: `bash tests/run.sh` en 0 sobre `29f4b41`. Pasos del trabajo `review` hechos a mano en una carpeta con la misma disposición que el runner (`project/` y el binario fuera): informe completo sobre el commit, salida 0; con un archivo nuevo en el proyecto, salida 2 nombrando el archivo.
 - **L47** (2026-12-26) Revisión nativa del trabajo de CI (riesgo y resiliencia): aprobada, sin bloqueos, linaje reconocido. Tres observaciones informativas, aplicadas: el token ya no es variable de todo el trabajo y los dos checkouts no guardan credenciales; la versión de `agent-harness` se puede fijar con la variable `AGENT_HARNESS_REF`; el README menciona que los pull requests de Dependabot tampoco reciben el secreto.
+- **L48** (2026-12-26) Ofrecí subir las ramas o seguir; usuario: "cierto, falta esa fase, termina la 6 b antes de subir las ramas con sus respectivos PR". Fase 6b en la rama `feature/neutral-core`. La tabla de modelos de xAI se copió tal cual de la matriz anterior, sin la mención a modelos de otros proveedores del nivel 4. Formato de regla de Cursor / Grok Build comprobado en su documentación (`.cursor/rules/*.mdc`, `alwaysApply: true`); esa misma página dice que su interfaz de terminal lee también `.claude/rules/`, por eso el perfil de Anthropic va en `CLAUDE.md` y no ahí. Sin verificar: que algún arnés cargue el perfil. Pendiente fuera de esta fase: perfiles de CI, perfil de modelos de Gemini CLI y Codex, y el resto del README, que sigue con términos de un proveedor. Risk: none (se añade una opción y archivos nuevos; lo que cambia en `AGENTS.md` es texto de reglas).
+- **L49** (2026-12-26) `bash tests/run.sh` en 0 con los cambios de la fase 6b. La comparación del instalador anterior contra el nuevo sobre un proyecto de prueba no terminó: Avast retuvo el binario recién compilado. Queda sin hacer.

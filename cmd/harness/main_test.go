@@ -296,6 +296,9 @@ func TestApplyRejectsAnUnusableInvocation(t *testing.T) {
 		"empty harness list": {"--harness=,", "react", "project"},
 		"unknown harness":    {"--harness", "emacs", "react", "project"},
 		"unknown stack":      {"cobol", "project"},
+		"deploy without one": {"react", "project", "--deploy"},
+		"empty deploy":       {"--deploy=", "react", "project"},
+		"unknown deploy":     {"--deploy", "heroku", "react", "project"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -466,5 +469,24 @@ func TestReviewReadsTheFilesItIsGiven(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"review", "--rules", rules, "--report", report, dir}, strings.NewReader(""), &stdout, &stderr); code != exitDenied || !strings.Contains(stderr.String(), "only/this: no verdict") {
 		t.Errorf("the named rules were not the ones read: code = %d, stderr = %q", code, stderr.String())
+	}
+}
+
+func TestApplyAddsTheDeployProfileItIsGiven(t *testing.T) {
+	for _, flag := range [][]string{{"--deploy", "vps"}, {"--deploy=vps"}} {
+		target := t.TempDir()
+		code, stdout, stderr := applyHarness(t, append(flag, "node", target)...)
+		if code != 0 {
+			t.Fatalf("%v: exit code = %d: %s", flag, code, stderr)
+		}
+		rules, err := os.ReadFile(filepath.Join(target, "AGENTS.md"))
+		if err != nil || !strings.Contains(string(rules), "# Despliegue: VPS") {
+			t.Errorf("%v: the rules lack the profile (%v)", flag, err)
+		}
+		for _, line := range []string{"models: xai -> .cursor/rules/harness-models.mdc", "models: anthropic -> CLAUDE.md"} {
+			if !strings.Contains(stdout, line) {
+				t.Errorf("%v: the output lacks %q:\n%s", flag, line, stdout)
+			}
+		}
 	}
 }

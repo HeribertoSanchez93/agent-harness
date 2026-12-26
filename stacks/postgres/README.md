@@ -2,7 +2,7 @@
 
 # Stack PostgreSQL (reservado y en evolución)
 
-Este directorio concentra **reglas duras** y el espacio para **hooks deterministas** al trabajar con **PostgreSQL** vía `pg`, **Neon**, **Supabase** u otros drivers compatibles.
+Este directorio concentra **reglas duras** y el espacio para **hooks deterministas** al trabajar con **PostgreSQL** vía `pg` u otros drivers compatibles.
 
 ## Propósito
 
@@ -45,7 +45,7 @@ Documentadas en [`AGENTS.md`](./AGENTS.md):
 
 ### Conexiones en serverless
 
-- En funciones de corta vida, usa drivers/pools adaptados (**Neon serverless**, pool con máximo bajo, o proveedor gestionado).
+- En funciones de corta vida, usa drivers/pools adaptados (driver serverless, pool con máximo bajo, o proveedor gestionado).
 - No abras una conexión nueva por request sin pool; cierra o devuelve al pool en `finally` / callbacks del driver.
 - Timeouts de statement y de conexión acordes al SLA del endpoint.
 

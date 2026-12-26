@@ -33,16 +33,18 @@ Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el P
 
 Misma política documentada para agentes en [base/AGENTS.md — Tope de subagentes](base/AGENTS.md#tope-de-subagentes-y-pasadas).
 
-### Matriz de modelos (4 Tiers — FinOps)
+### Niveles de modelo (4 niveles — FinOps)
 
-El Orquestador asigna el Tier en **Gate 1**; el Cloud Agent no debe usar el modelo más caro por defecto.
+El Orquestador asigna el nivel en **Gate 1**; no se usa el modelo más caro por defecto. Las reglas (`base/AGENTS.md`) definen los cuatro niveles sin nombrar proveedor:
 
-| Tier | Cuándo | Modelo y esfuerzo |
-|------|--------|-------------------|
-| **1 — Arquitectura / análisis complejo** | Diseño de sistemas, migraciones grandes, decisiones irreversibles, varios dominios | `grok-4.7` con `reasoning_effort: "high"`; `xhigh` **solo** si el usuario lo pide explícitamente |
-| **2 — Código sensible** | Auth, seguridad, concurrencia, N+1, memoria, datos críticos | `grok-4.7` con `reasoning_effort: "medium"` o `"high"` (en casos límite, `grok-4.6` con `effort: "high"` como en [matriz base](base/AGENTS.md#matriz-de-modelos-4-niveles--ahorro-de-tokens-en-cloud-agents)) |
-| **3 — Boilerplate y producto habitual** | CRUD, UI estándar, landings, formularios simples | `grok-4.7` `low`, `grok-4.6` `low`/`medium`, o `composer-2.5` |
-| **4 — Documentación y trivias** | README, typos, renombrados mecánicos | `grok-4.5` `low`, `composer-2.5`, o `claude-haiku-5-5` / `gemini-3.8-flash` `low` |
+| Nivel | Cuándo | Esfuerzo |
+|-------|--------|----------|
+| **1 — Arquitectura / análisis complejo** | Diseño de sistemas, migraciones grandes, decisiones irreversibles | Alto |
+| **2 — Código sensible** | Auth, seguridad, concurrencia, N+1, memoria, datos críticos | Medio o alto |
+| **3 — Boilerplate y producto habitual** | CRUD, UI estándar, landings, formularios simples | Bajo o medio |
+| **4 — Documentación y trivias** | README, typos, renombrados mecánicos | Bajo |
+
+Qué modelo es cada nivel lo dice un perfil por proveedor, en [Perfiles](#perfiles).
 
 ### Gates humanos y defensa sin GitHub Rulesets de pago
 
@@ -92,11 +94,11 @@ flowchart TD
   G2 --> U
   U -->|"merge feature → develop"| DEV_BR["rama develop"]
   G2 -->|"pide cambios"| O
-  DEV_BR --> PREV["Preview Vercel develop"]
+  DEV_BR --> PREV["Entorno previo (develop)"]
   PREV -->|"feedback preview"| O
   PREV -->|"validación OK"| PRMAIN["PR develop → main"]
   U -->|"merge a producción"| PRMAIN
-  PRMAIN --> PROD["Producción Vercel"]
+  PRMAIN --> PROD["Producción"]
 ```
 
 Vista compacta en texto (misma secuencia que arriba):
@@ -137,6 +139,7 @@ agent-harness/
 │   ├── AGENTS.md
 │   ├── review.json          # reglas de revisión de la base
 │   └── roles/               # orquestador, tester y reviewer
+├── profiles/                # modelos por proveedor y destinos de despliegue
 ├── stacks/
 │   ├── react/
 │   ├── node/
@@ -381,6 +384,7 @@ Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una
 | Opción | Efecto |
 |--------|--------|
 | `--harness claude-code,gemini` | Instala solo esos arneses. Sin la opción se instalan todos |
+| `--deploy vps` | Añade a `AGENTS.md` el perfil de despliegue (`vercel` o `vps`). Sin la opción las reglas no nombran proveedor |
 | `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
 
 Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
@@ -400,6 +404,28 @@ Límites conocidos:
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
 ---
+
+### Perfiles
+
+Las reglas que recibe todo proyecto no nombran proveedor. Un perfil dice cómo las cumple uno concreto.
+
+| Perfil | Archivo | Dónde lo deja `harness apply` |
+|--------|---------|------------------------------|
+| Modelos de xAI | `profiles/models/xai.md` | `.cursor/rules/harness-models.mdc`, como regla que siempre aplica |
+| Modelos de Anthropic | `profiles/models/anthropic.md` | `CLAUDE.md`, entre dos marcas; el resto del archivo no se toca |
+| Despliegue | `profiles/deploy/vercel.md`, `vps.md` | Al final de `AGENTS.md`, solo con `--deploy` |
+
+Cada arnés recibe únicamente los modelos de su proveedor, y `AGENTS.md` no nombra ninguno. Cambiar de modelo o de versión es editar un archivo de perfil y volver a ejecutar `harness apply`.
+
+Límites conocidos:
+
+- La tabla de modelos es una guía: nada obliga al agente a seguirla.
+- El perfil va con el arnés, no con el modelo en uso. Si en Cursor se elige un modelo de otro proveedor, la tabla instalada no le corresponde.
+- Gemini CLI y Codex no tienen perfil de modelos todavía.
+- Si `CLAUDE.md` es un enlace a `AGENTS.md`, el perfil de Anthropic no se escribe.
+- No hay perfiles de CI: la única plantilla es la de GitHub Actions del stack de React.
+- No se probó que Cursor / Grok Build cargue la regla ni que Claude Code siga la tabla.
+- El resto de este README aún describe la fábrica con términos de un proveedor (por ejemplo "Cloud Agent").
 
 ### Roles e informe del Reviewer
 
