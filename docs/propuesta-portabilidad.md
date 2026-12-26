@@ -175,6 +175,8 @@ Casos que hoy devuelven `allow` (probados contra los hooks de `stacks/react`):
 | `useEffect` en `components/` | Rutas de producto configurables por proyecto |
 | `yarn add` | Bloquear `yarn` y `bun` igual que `npm` / `npx` (ver "Solo pnpm") |
 
+**Estado (fase 3):** las seis están corregidas en el binario, junto con otras once encontradas al escribir las pruebas. Las rutas de producto se indican con `--product-dirs` en el comando del hook. Los scripts bash no se corrigen: se retiran cuando se distribuya el binario. Las fugas que siguen abiertas están en `tests/bypass.jsonl`.
+
 Filtrar shell con expresiones regulares nunca es completo. Por eso el README debe separar dos niveles:
 
 | Nivel | Mecanismo | Promesa |

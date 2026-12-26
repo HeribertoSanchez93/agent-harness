@@ -2,7 +2,7 @@
 
 # Stack Node.js / TypeScript
 
-Este directorio concentra **`AGENTS.md`** (reglas para agentes y humanos), hooks deterministas de cadena de suministro y anti-pisado ESLint, y espacio para hooks futuros en **Node.js**, **TypeScript**, APIs backend, workers y **Vercel Serverless Functions**.
+Este directorio concentra **`AGENTS.md`** (reglas para agentes y humanos), hooks deterministas de cadena de suministro y anti-pisado ESLint, y espacio para hooks futuros en **Node.js**, **TypeScript**, APIs backend, workers y **funciones serverless**.
 
 ## Reglas de revisión vs hooks deterministas
 
@@ -27,7 +27,7 @@ Estas políticas viven en [`AGENTS.md`](./AGENTS.md) y se validan en **implement
 |------|------------------------|
 | **Auth fail-closed** | Sin contraseñas, PINs ni tokens por defecto en producción (`?? 'dev'`, `|| 'changeme'`). Rutas admin/autenticadas deben responder **503/401** si falta secreto válido, sin “modo abierto”. |
 | **Rate limiting** | No solo en `POST` públicos: también en rutas **autenticadas/admin** (`GET`, `PATCH`, …). Exceso → **429** + **`Retry-After`** cuando aplique. |
-| **Secretos y `.env`** | Cero secretos reales en Git; `.gitignore` de `.env` / `.env.*`; solo `.env.example` con placeholders vacíos; secretos en Vercel u otro vault. |
+| **Secretos y `.env`** | Cero secretos reales en Git; `.gitignore` de `.env` / `.env.*`; solo `.env.example` con placeholders vacíos; secretos en el proveedor de despliegue o un vault. |
 | **Comparación de tokens** | `crypto.timingSafeEqual` (u equivalente) en secretos; timeouts en `fetch` saliente; validación de esquema antes de negocio. |
 
 Resumen extendido en el mismo archivo: validación de entradas, endpoints públicos, webhooks y TypeScript estricto en fronteras públicas.

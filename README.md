@@ -27,22 +27,24 @@ Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el P
 | Modo | Límite | Cuándo |
 |------|--------|--------|
 | **Por defecto** | **1 hilo secuencial** | Casi todo el trabajo diario y cada MVP V1 |
-| **`swarm` / `zerg` / mesa de directores** | **Máximo 3** frentes en paralelo | Arquitectura compleja con perspectivas contrastantes, o frentes **grandes e independientes** entre sí; cada frente lo lanza el **Orquestador** como Cloud Agent (o subagente) **separado**, no el agente del MVP por dentro |
-| **`mega swarm`** | **Tope absoluto 4** | Solo con **confirmación explícita previa** del usuario |
-| **`deep think` / auditorías** | **2–3 pasadas** enfocadas | Revisiones profundas; sin bucles infinitos de “una pasada más” |
+| **Frentes en paralelo** | **Máximo 3** frentes en paralelo | Arquitectura compleja con perspectivas contrastantes, o frentes **grandes e independientes** entre sí; cada frente lo lanza el **Orquestador** como Cloud Agent (o subagente) **separado**, no el agente del MVP por dentro |
+| **Un cuarto frente** | **Tope absoluto 4** | Solo con **confirmación explícita previa** del usuario |
+| **Auditorías** | **2–3 pasadas** enfocadas | Revisiones profundas; sin bucles infinitos de “una pasada más” |
 
 Misma política documentada para agentes en [base/AGENTS.md — Tope de subagentes](base/AGENTS.md#tope-de-subagentes-y-pasadas).
 
-### Matriz de modelos (4 Tiers — FinOps)
+### Niveles de modelo (4 niveles — FinOps)
 
-El Orquestador asigna el Tier en **Gate 1**; el Cloud Agent no debe usar el modelo más caro por defecto.
+El Orquestador asigna el nivel en **Gate 1**; no se usa el modelo más caro por defecto. Las reglas (`base/AGENTS.md`) definen los cuatro niveles sin nombrar proveedor:
 
-| Tier | Cuándo | Modelo y esfuerzo |
-|------|--------|-------------------|
-| **1 — Arquitectura / análisis complejo** | Diseño de sistemas, migraciones grandes, decisiones irreversibles, varios dominios | `grok-4.7` con `reasoning_effort: "high"`; `xhigh` **solo** si el usuario lo pide explícitamente |
-| **2 — Código sensible** | Auth, seguridad, concurrencia, N+1, memoria, datos críticos | `grok-4.7` con `reasoning_effort: "medium"` o `"high"` (en casos límite, `grok-4.6` con `effort: "high"` como en [matriz base](base/AGENTS.md#matriz-de-modelos-4-niveles--ahorro-de-tokens-en-cloud-agents)) |
-| **3 — Boilerplate y producto habitual** | CRUD, UI estándar, landings, formularios simples | `grok-4.7` `low`, `grok-4.6` `low`/`medium`, o `composer-2.5` |
-| **4 — Documentación y trivias** | README, typos, renombrados mecánicos | `grok-4.5` `low`, `composer-2.5`, o `claude-haiku-5-5` / `gemini-3.8-flash` `low` |
+| Nivel | Cuándo | Esfuerzo |
+|-------|--------|----------|
+| **1 — Arquitectura / análisis complejo** | Diseño de sistemas, migraciones grandes, decisiones irreversibles | Alto |
+| **2 — Código sensible** | Auth, seguridad, concurrencia, N+1, memoria, datos críticos | Medio o alto |
+| **3 — Boilerplate y producto habitual** | CRUD, UI estándar, landings, formularios simples | Bajo o medio |
+| **4 — Documentación y trivias** | README, typos, renombrados mecánicos | Bajo |
+
+Qué modelo es cada nivel lo dice un perfil por proveedor, en [Perfiles](#perfiles).
 
 ### Gates humanos y defensa sin GitHub Rulesets de pago
 
@@ -83,7 +85,7 @@ flowchart TD
 
   DEL -->|"resultados"| O
 
-  PAR["Agentes independientes<br/>(hasta 3 en paralelo — V2 / Mesa de Directores)"]
+  PAR["Agentes independientes<br/>(hasta 3 en paralelo — V2)"]
   O -.->|"alternativa paralela"| PAR
   PAR -.->|"resultados"| O
 
@@ -92,11 +94,11 @@ flowchart TD
   G2 --> U
   U -->|"merge feature → develop"| DEV_BR["rama develop"]
   G2 -->|"pide cambios"| O
-  DEV_BR --> PREV["Preview Vercel develop"]
+  DEV_BR --> PREV["Entorno previo (develop)"]
   PREV -->|"feedback preview"| O
   PREV -->|"validación OK"| PRMAIN["PR develop → main"]
   U -->|"merge a producción"| PRMAIN
-  PRMAIN --> PROD["Producción Vercel"]
+  PRMAIN --> PROD["Producción"]
 ```
 
 Vista compacta en texto (misma secuencia que arriba):
@@ -134,20 +136,31 @@ Resumen operativo alineado con [Cómo se orquesta Software Factory V1](#cómo-se
 agent-harness/
 ├── README.md
 ├── base/
-│   └── AGENTS.md
+│   ├── AGENTS.md
+│   ├── review.json          # reglas de revisión de la base
+│   └── roles/               # orquestador, tester y reviewer
+├── profiles/                # modelos por proveedor y destinos de despliegue
 ├── stacks/
 │   ├── react/
 │   ├── node/
 │   ├── postgres/
 │   ├── python/
 │   └── java/
+├── cmd/harness/             # comando único en Go: check, apply y review
+├── internal/
+│   ├── checks/              # la decisión, una sola copia
+│   ├── shell/               # qué ejecuta una línea de shell
+│   ├── adapters/            # entrada y respuesta por arnés
+│   ├── apply/               # instala reglas, roles y hooks en un proyecto
+│   └── review/              # comprueba el informe del Reviewer
 ├── .github/workflows/ci.yml
 ├── scripts/
 │   └── apply-harness.sh
 └── tests/
     ├── cases.jsonl          # acción → veredicto esperado
     ├── bypass.jsonl         # fugas conocidas
-    ├── conformance_test.go  # ejecuta ambas tablas contra los hooks
+    ├── conformance_test.go  # ambas tablas contra bash y contra el binario
+    ├── parity_test.go       # bash y Go coinciden fuera de las tablas
     ├── scenarios.sh         # apply-harness.sh de extremo a extremo
     └── run.sh               # punto de entrada único
 ```
@@ -235,23 +248,233 @@ Las pruebas viven en [`tests/`](tests/) y se ejecutan igual en local y en CI:
 bash tests/run.sh   # requiere bash, git, node y go
 ```
 
+Cada fila de las tablas se ejecuta dos veces: contra los scripts bash que hoy se instalan en los proyectos y contra el binario en Go que los va a reemplazar. Los dos deben dar el mismo veredicto, salvo en las filas marcadas con `legacy`: denegaciones que el binario ya aplica y los scripts, que ya no se corrigen, todavía dejan pasar.
+
 | Archivo | Qué comprueba |
 |---------|---------------|
 | [`tests/cases.jsonl`](tests/cases.jsonl) | Tabla de casos: cada línea es una acción del agente y el veredicto (`allow` / `deny`) que el hook debe devolver |
-| [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten |
+| [`tests/parity_test.go`](tests/parity_test.go) | Acciones fuera de las tablas: el binario nunca permite lo que los scripts deniegan, y las diferencias deliberadas quedan marcadas |
+| [`tests/bypass.jsonl`](tests/bypass.jsonl) | **Fugas conocidas**: acciones que deberían denegarse y hoy se permiten también en el binario |
 | [`tests/scenarios.sh`](tests/scenarios.sh) | `bash -n` en scripts, `post-edit-lint.sh` y `apply-harness.sh` de extremo a extremo (fusión de `hooks.json`, conservación de `eslint.config.js`, `core.hooksPath`) |
 
 ### Qué garantizan los hooks y qué no
 
-Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse (por ejemplo `git commit -n`, redirecciones sin espacios hacia `src/`, `yarn add`), y `tests/run.sh` imprime en cada ejecución la lista de las que siguen abiertas. Cada fuga registrada debe esperar `deny`, y un mismo `id` no puede aparecer en las dos tablas. La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
+Filtrar comandos de shell con expresiones regulares no es completo. Las fugas detectadas se registran en `bypass.jsonl` en lugar de ocultarse (por ejemplo un script enviado a `bash` por una tubería, o el nombre del programa guardado en una variable), y `tests/run.sh` imprime en cada ejecución la lista de las que siguen abiertas. Cada fuga registrada debe esperar `deny`, y un mismo `id` no puede aparecer en las dos tablas. La suite falla si una fuga registrada deja de reproducirse, para obligar a moverla a `cases.jsonl` cuando se corrija.
 
-Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción.
+Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.sh`), `input` (o `raw` para entradas que no son JSON) y `expect`. Las fugas llevan además `leak` con la descripción. Campos opcionales de un caso: `legacy` (`"allow"` cuando los scripts bash todavía permiten lo que el binario deniega) y `productDirs` (carpetas de producto con las que se ejecuta el caso).
 
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**.
+| Nivel | Mecanismo | Promesa |
+|-------|-----------|---------|
+| Garantizado | Lint y build en CI y en `pre-push` | Lo que viola las reglas no llega a la rama protegida |
+| Mejor esfuerzo | Hooks del arnés | Corta el error temprano; un comando rebuscado puede evadirlos |
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**, en Linux, macOS y Windows.
+
+### Checks en Go (`harness check`)
+
+La lógica de los cuatro hooks de permiso existe una sola vez, en Go, sin depender de Node ni de Python:
+
+```bash
+go build -o harness ./cmd/harness
+echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from cursor
+# {"permission":"deny","user_message":"...","agent_message":"..."}
+```
+
+| Check | Script que reemplaza | Qué impide |
+|-------|----------------------|------------|
+| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness |
+| `pnpm-only` | `block-npm.sh` | `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`) |
+| `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
+| `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
+
+| Carpeta | Responsabilidad |
+|---------|-----------------|
+| [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
+| [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code` y `gemini` |
+| [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
+
+Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
+
+```bash
+./harness check use-effect --from cursor --product-dirs src,app,components
+./harness check shell-bypass --from cursor --product-dirs src,app,components
+```
+
+#### Un adaptador por arnés
+
+La misma regla responde en el formato que cada arnés entiende. `--from` elige el adaptador:
+
+| `--from` | Arnés | Denegar | Permitir |
+|----------|-------|---------|----------|
+| `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
+| `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
+| `gemini` | Gemini CLI (`BeforeTool`) | Salida 2 y el motivo en stderr, que el agente recibe como error de la herramienta | Salida 0 sin ninguna respuesta |
+
+```bash
+echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
+# stderr: Bloqueado: npm, npx, yarn y bun están prohibidos...
+# código de salida: 2
+```
+
+En Claude Code, permitir es **no decidir**: el hook no responde y la acción sigue por el flujo de permisos normal. Responder `allow` le quitaría al usuario la pregunta de confirmación (las reglas `deny` y `ask` de Claude Code se aplican igual), y un check solo tiene motivos para denegar.
+
+Claude Code también acepta la denegación como JSON en stdout con salida 0; se usa la salida 2 porque no depende de que esa respuesta se interprete. Un hook que falla con otro código, por ejemplo porque el binario no está instalado, o que supera su tiempo límite, **no bloquea**. Por eso el comando convierte en salida 2 todo lo que no puede evaluar; lo que queda fuera de su alcance es que el binario exista en la máquina.
+
+Así se declara una regla en `.claude/settings.json` (todavía no lo instala `apply-harness.sh`; es la fase 6). El ejemplo cubre solo `Bash`; cada regla se declara también para las herramientas de edición que le correspondan (`Write|Edit|MultiEdit|NotebookEdit`):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "harness check pnpm-only --from claude-code" }]
+      }
+    ]
+  }
+}
+```
+
+En Gemini CLI la regla se declara en `.gemini/settings.json`, con los nombres de sus herramientas (`run_shell_command`, `write_file`, `replace`):
+
+```json
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [{ "name": "pnpm-only", "type": "command", "command": "harness check pnpm-only --from gemini" }]
+      }
+    ]
+  }
+}
+```
+
+El adaptador de Gemini CLI sigue su documentación y pasa la tabla de casos, pero **no se ha probado dentro de Gemini CLI**. Queda por comprobar en vivo que una salida 0 sin respuesta se toma como "sin decisión". Gemini CLI trata cualquier otro código de salida como un aviso y continúa, así que tiene el mismo límite que Claude Code si el binario no está instalado.
+
+`tests/cases.jsonl` y `tests/bypass.jsonl` se ejecutan contra los scripts bash y contra el binario con cada adaptador: una regla da el mismo veredicto en todos.
+
+### Instalar en un proyecto: `harness apply`
+
+Un solo comando deja el proyecto protegido en todos los arneses, sin elegir uno a mano:
+
+```bash
+git clone https://github.com/HeribertoSanchez93/agent-harness && cd agent-harness
+go install ./cmd/harness
+harness apply react node postgres ../mi-proyecto
+```
+
+Cuando el binario esté en la rama principal bastará con `go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest`; hoy esa orden todavía no funciona.
+
+| Qué instala | Dónde |
+|-------------|-------|
+| Las reglas (base + cada stack) | `AGENTS.md`, que leen Cursor, Grok Build y Codex |
+| Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
+| Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
+| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
+| Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
+
+Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
+
+El adaptador decide qué texto va con qué ruta. Si la herramienta lo dice (una entrada con su ruta y su texto, o un parche por archivo), cada archivo se juzga con el suyo. Un texto sin dueño declarado se da a todas las rutas de la llamada, y una ruta que la llamada nombra fuera de toda entrada recibe todos los textos; las dos lecturas pueden bloquear de más y nunca de menos. Si dos archivos se deniegan por motivos distintos, el mensaje es el del primero.
+
+Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
+
+| Opción | Efecto |
+|--------|--------|
+| `--harness claude-code,gemini` | Instala solo esos arneses. Sin la opción se instalan todos |
+| `--deploy vps` | Añade a `AGENTS.md` el perfil de despliegue (`vercel` o `vps`). Sin la opción las reglas no nombran proveedor |
+| `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
+
+Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
+
+Límites conocidos:
+
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
+- Si una escritura falla a medias (un archivo de solo lectura, por ejemplo), lo ya escrito queda escrito; el comando termina con error y se puede volver a ejecutar.
+- Un archivo de configuración con comentarios o con marca BOM se rechaza en lugar de reescribirse.
+- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación.
+- Codex todavía no se instala: su adaptador está en desarrollo.
+- Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
+- `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.
+
+**Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
 ---
+
+### Perfiles
+
+Las reglas que recibe todo proyecto no nombran proveedor. Un perfil dice cómo las cumple uno concreto.
+
+| Perfil | Archivo | Dónde lo deja `harness apply` |
+|--------|---------|------------------------------|
+| Modelos de xAI | `profiles/models/xai.md` | `.cursor/rules/harness-models.mdc`, como regla que siempre aplica |
+| Modelos de Anthropic | `profiles/models/anthropic.md` | `CLAUDE.md`, entre dos marcas; el resto del archivo no se toca |
+| Despliegue | `profiles/deploy/vercel.md`, `vps.md` | Al final de `AGENTS.md`, solo con `--deploy` |
+
+Cada arnés recibe únicamente los modelos de su proveedor, y `AGENTS.md` no nombra ninguno. Cambiar de modelo o de versión es editar un archivo de perfil y volver a ejecutar `harness apply`.
+
+Límites conocidos:
+
+- La tabla de modelos es una guía: nada obliga al agente a seguirla.
+- El perfil va con el arnés, no con el modelo en uso. Si en Cursor se elige un modelo de otro proveedor, la tabla instalada no le corresponde.
+- Gemini CLI y Codex no tienen perfil de modelos todavía.
+- Si `CLAUDE.md` es un enlace a `AGENTS.md`, el perfil de Anthropic no se escribe.
+- No hay perfiles de CI: la única plantilla es la de GitHub Actions del stack de React.
+- No se probó que Cursor / Grok Build cargue la regla ni que Claude Code siga la tabla.
+- El resto de este README aún describe la fábrica con términos de un proveedor (por ejemplo "Cloud Agent").
+
+### Roles e informe del Reviewer
+
+`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en los tres.
+
+| Rol | Qué hace |
+|-----|----------|
+| `harness-orchestrator` | Lleva la entrega por sus pasadas: implementación, pruebas, revisión |
+| `harness-tester` | Corre lint, build, typecheck y pruebas, y reporta cada resultado |
+| `harness-reviewer` | Da un veredicto con evidencia por cada regla de revisión |
+
+| Arnés | Dónde quedan |
+|-------|--------------|
+| Cursor / Grok Build | `.cursor/agents/` |
+| Claude Code | `.claude/agents/` |
+| Gemini CLI | `.gemini/agents/` |
+
+Las reglas de revisión tienen identificador. Las de la base están en `base/review.json` y las de cada stack en `stacks/<stack>/review.json`; el proyecto recibe la lista que le toca en `.harness/review-rules.json`.
+
+El Reviewer escribe `.harness/review-report.json`:
+
+```json
+{
+  "commit": "<git rev-parse HEAD>",
+  "rules": [
+    { "id": "node/rate-limiting", "verdict": "pass", "evidence": "api/_lib/rateLimit.ts:12" }
+  ]
+}
+```
+
+Y un comando lo comprueba:
+
+```bash
+harness review            # en la raíz del proyecto
+harness review <proyecto>
+```
+
+Termina en 0 solo si cada regla tiene exactamente un veredicto (`pass`, `fail` o `not-applicable`) con evidencia, ninguno es `fail`, y nada cambió desde el commit revisado salvo el informe. Con cualquier problema los lista y termina en 2.
+
+Límites:
+
+- El comando comprueba que el informe esté completo y corresponda al commit. No comprueba que la evidencia sea cierta: eso sigue siendo criterio de quien revisa.
+- El CI que instala el stack de React lo corre en cada pull request (trabajo `review`). Necesita el secreto `AGENT_HARNESS_TOKEN` en el proyecto: un token de solo lectura de este repositorio, que es privado. Sin el secreto el trabajo falla. Los pull requests desde un fork y los de Dependabot no reciben secretos, así que también fallan.
+- El trabajo compila `harness` desde la rama `main` de este repositorio, de modo que no pasa hasta que el comando `review` esté en `main`. Un proyecto puede fijar otra versión (un tag o un commit) con la variable de repositorio `AGENT_HARNESS_REF`; sin ella, un cambio en `main` afecta a todos los proyectos a la vez.
+- No corre en los push a `develop` y `main`: tras el merge el árbol ya no es el del commit revisado.
+- Los demás stacks no traen plantilla de CI; ahí se corre a mano. Tampoco está en los hooks de git.
+- La ejecución en GitHub Actions no se probó; se probaron los mismos pasos en las pruebas del comando.
+- Los roles no se probaron en vivo dentro de ningún arnés. Sus formatos se tomaron de la documentación de cada uno.
+- Cursor también lee `.claude/agents/`; si se instalan los dos, usa el de `.cursor/agents/`.
 
 ## Contribuir
 
