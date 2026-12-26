@@ -27,6 +27,7 @@ type Adapter interface {
 var registry = map[string]Adapter{
 	"cursor":      Cursor{},
 	"claude-code": ClaudeCode{},
+	"gemini":      Gemini{},
 }
 
 // Lookup returns the adapter registered under name.

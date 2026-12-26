@@ -250,6 +250,7 @@ var runners = []runner{
 	}},
 	{name: "go", read: cursorVerdict, command: goCheck("cursor")},
 	{name: "claude-code", read: claudeCodeVerdict, command: goCheck("claude-code")},
+	{name: "gemini", read: claudeCodeVerdict, command: goCheck("gemini")},
 }
 
 // cursorVerdict reads the contract of Cursor and Grok Build: exit code 0 and
@@ -271,10 +272,10 @@ func cursorVerdict(answer hookAnswer) (string, error) {
 	return response.Permission, nil
 }
 
-// claudeCodeVerdict reads the contract of Claude Code as Claude Code does:
-// exit code 2 blocks the tool call and gives stderr to the model, and exit
-// code 0 without output leaves the decision to its own permission flow. Any
-// other answer would not block, so it is an error here.
+// claudeCodeVerdict reads the contract of Claude Code, which Gemini CLI
+// shares, as they do: exit code 2 blocks the tool call and gives stderr to the model, and
+// exit code 0 without output leaves the decision to their own permission
+// flow. Any other answer would not block, so it is an error here.
 func claudeCodeVerdict(answer hookAnswer) (string, error) {
 	switch {
 	case answer.exitCode == 2 && len(bytes.TrimSpace(answer.stderr)) > 0 && len(answer.stdout) == 0:
@@ -282,7 +283,7 @@ func claudeCodeVerdict(answer hookAnswer) (string, error) {
 	case answer.exitCode == 0 && len(answer.stdout) == 0 && len(answer.stderr) == 0:
 		return verdictAllow, nil
 	}
-	return "", fmt.Errorf("answer Claude Code would not read as a decision: exit %d\nstdout: %q\nstderr: %q",
+	return "", fmt.Errorf("answer the harness would not read as a decision: exit %d\nstdout: %q\nstderr: %q",
 		answer.exitCode, answer.stdout, answer.stderr)
 }
 
