@@ -1,5 +1,8 @@
 // Package conformance runs the shared case tables against the harness hooks.
 //
+// Every row runs against two runners: the bash hooks that target projects
+// install today, and the Go binary that replaces them. Both must agree.
+//
 // cases.jsonl holds actions with the verdict every adapter must return.
 // bypass.jsonl holds known leaks: actions that should be denied but are
 // currently allowed. A known leak that starts being denied fails the suite
@@ -16,6 +19,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -147,11 +151,69 @@ func validate(c hookCase, table string, seen map[string]bool) error {
 	return nil
 }
 
-// cursorVerdict runs a hook the way Cursor does: JSON on stdin, exit code 0,
-// and a JSON object with a "permission" field on stdout.
-func cursorVerdict(c hookCase) (string, error) {
-	cmd := exec.Command("bash", path.Join(hooksDir, c.Check+".sh"))
-	cmd.Dir = repoRoot
+// goChecks maps the hook names used in the tables to the checks of the binary.
+var goChecks = map[string]string{
+	"block-use-effect":         "use-effect",
+	"block-npm":                "pnpm-only",
+	"block-eslint-config-edit": "lint-config",
+	"block-shell-bypass":       "shell-bypass",
+}
+
+// harnessBin is the binary built once by TestMain.
+var harnessBin string
+
+func TestMain(m *testing.M) {
+	dir, err := os.MkdirTemp("", "harness-bin-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
+	harnessBin = filepath.Join(dir, "harness")
+	if runtime.GOOS == "windows" {
+		harnessBin += ".exe"
+	}
+	build := exec.Command("go", "build", "-o", harnessBin, "./cmd/harness")
+	build.Dir = repoRoot
+	if out, err := build.CombinedOutput(); err != nil {
+		fmt.Fprintf(os.Stderr, "build cmd/harness: %v\n%s", err, out)
+		os.RemoveAll(dir)
+		os.Exit(1)
+	}
+
+	code := m.Run()
+	os.RemoveAll(dir)
+	os.Exit(code)
+}
+
+// A runner executes one implementation of the hooks with the Cursor contract:
+// JSON on stdin, exit code 0, and a JSON object with a "permission" field.
+type runner struct {
+	name    string
+	command func(c hookCase) (*exec.Cmd, error)
+}
+
+var runners = []runner{
+	{name: "bash", command: func(c hookCase) (*exec.Cmd, error) {
+		// path.Join, not filepath.Join: bash needs forward slashes on Windows.
+		cmd := exec.Command("bash", path.Join(hooksDir, c.Check+".sh"))
+		cmd.Dir = repoRoot
+		return cmd, nil
+	}},
+	{name: "go", command: func(c hookCase) (*exec.Cmd, error) {
+		check, ok := goChecks[c.Check]
+		if !ok {
+			return nil, fmt.Errorf("no Go check registered for %q", c.Check)
+		}
+		return exec.Command(harnessBin, "check", check, "--from", "cursor"), nil
+	}},
+}
+
+func (r runner) verdict(c hookCase) (string, error) {
+	cmd, err := r.command(c)
+	if err != nil {
+		return "", err
+	}
 	cmd.Stdin = bytes.NewReader(c.payload())
 
 	var stderr bytes.Buffer
@@ -175,35 +237,43 @@ func cursorVerdict(c hookCase) (string, error) {
 }
 
 func TestCases(t *testing.T) {
-	for _, c := range loadCases(t, tableCases) {
-		t.Run(c.ID, func(t *testing.T) {
-			t.Parallel()
+	cases := loadCases(t, tableCases)
+	for _, r := range runners {
+		for _, c := range cases {
+			t.Run(r.name+"/"+c.ID, func(t *testing.T) {
+				t.Parallel()
 
-			got, err := cursorVerdict(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != c.Expect {
-				t.Errorf("got %s, want %s", got, c.Expect)
-			}
-		})
+				got, err := r.verdict(c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got != c.Expect {
+					t.Errorf("got %s, want %s", got, c.Expect)
+				}
+			})
+		}
 	}
 }
 
+// A leak must reproduce in every runner: the Go binary keeps the behavior of
+// the scripts until the leak is closed on purpose.
 func TestKnownLeaks(t *testing.T) {
-	for _, c := range loadCases(t, tableLeaks) {
-		t.Run(c.ID, func(t *testing.T) {
-			t.Parallel()
+	leaks := loadCases(t, tableLeaks)
+	for _, r := range runners {
+		for _, c := range leaks {
+			t.Run(r.name+"/"+c.ID, func(t *testing.T) {
+				t.Parallel()
 
-			got, err := cursorVerdict(c)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got == c.Expect {
-				t.Fatalf("leak is closed (got %s): move this case to cases.jsonl", got)
-			}
-			t.Logf("KNOWN LEAK: %s (got %s, want %s)", c.Leak, got, c.Expect)
-		})
+				got, err := r.verdict(c)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got == c.Expect {
+					t.Fatalf("leak is closed (got %s): move this case to cases.jsonl", got)
+				}
+				t.Logf("KNOWN LEAK [%s]: %s (got %s, want %s)", r.name, c.Leak, got, c.Expect)
+			})
+		}
 	}
 }
 

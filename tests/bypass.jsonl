@@ -8,3 +8,4 @@
 {"id":"leak/bun-add","check":"block-npm","input":{"command":"bun add lodash"},"expect":"deny","leak":"bun bypasses the pnpm supply-chain settings"}
 {"id":"leak/bunx","check":"block-npm","input":{"command":"bunx create-vite"},"expect":"deny","leak":"bunx runs remote packages like npx"}
 {"id":"leak/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","leak":"only package-lock.json is treated as a foreign lockfile"}
+{"id":"leak/npm-windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","leak":"unquoted Windows path to npm is read with shell escapes and no longer looks like npm"}
