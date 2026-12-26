@@ -57,3 +57,130 @@
 {"id":"eslint-config/edit-product-file","check":"block-eslint-config-edit","input":{"tool_input":{"path":"src/App.tsx","new_string":"export function App() { return null }"}},"expect":"allow"}
 {"id":"eslint-config/read-config","check":"block-eslint-config-edit","input":{"command":"cat eslint.config.js"},"expect":"allow"}
 {"id":"eslint-config/pnpm-lint","check":"block-eslint-config-edit","input":{"command":"pnpm run lint"},"expect":"allow"}
+{"id":"shell-bypass/git-commit-short-no-verify","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -n -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-commit-grouped-short-flags","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -anm x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-inline-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git -c core.hooksPath=/dev/null commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-env-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/redirect-without-spaces","check":"block-shell-bypass","input":{"tool_input":{"command":"printf \"useEffect\" >src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/append-without-spaces","check":"block-shell-bypass","input":{"tool_input":{"command":"printf x>>app/page.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-product-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp -t src /tmp/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/mv-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"mv /tmp/A.tsx src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/configured-product-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx components/A.tsx"}},"expect":"deny","legacy":"allow","productDirs":["src","app","components"]}
+{"id":"use-effect/configured-product-dir","check":"block-use-effect","input":{"tool_input":{"path":"components/A.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"deny","legacy":"allow","productDirs":["src","app","components"]}
+{"id":"npm/yarn-add","check":"block-npm","input":{"tool_input":{"command":"yarn add lodash"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/bun-add","check":"block-npm","input":{"tool_input":{"command":"bun add lodash"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/bunx","check":"block-npm","input":{"tool_input":{"command":"bunx create-vite"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/corepack-yarn","check":"block-npm","input":{"tool_input":{"command":"corepack yarn install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/write-bun-lock","check":"block-npm","input":{"tool_input":{"path":"packages/web/bun.lockb","contents":""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/shell-write-yarn-lock","check":"block-npm","input":{"tool_input":{"command":"echo x > yarn.lock"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/substitution-in-double-quotes","check":"block-npm","input":{"tool_input":{"command":"echo \"$(npm install)\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/hash-after-quote","check":"block-npm","input":{"tool_input":{"command":"echo \"\"#; npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/prefix-flag-with-value","check":"block-npm","input":{"tool_input":{"command":"sudo -u root npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/shell-combined-c-flag","check":"block-npm","input":{"tool_input":{"command":"bash -lc \"npm install\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/quotes-inside-program-name","check":"block-npm","input":{"tool_input":{"command":"n\"\"pm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/runner-timeout","check":"block-npm","input":{"tool_input":{"command":"timeout 5 npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/runner-xargs","check":"block-npm","input":{"tool_input":{"command":"echo lodash | xargs npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/find-exec","check":"block-npm","input":{"tool_input":{"command":"find . -maxdepth 1 -exec npm install {} \\;"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/cmd-slash-c","check":"block-npm","input":{"tool_input":{"command":"cmd /c npm install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/pwsh-command","check":"block-npm","input":{"tool_input":{"command":"pwsh -Command \"npm install\""}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-push-dry-run","check":"block-shell-bypass","input":{"tool_input":{"command":"git push -n"}},"expect":"allow"}
+{"id":"shell-bypass/git-log-count","check":"block-shell-bypass","input":{"tool_input":{"command":"git log -n 5"}},"expect":"allow"}
+{"id":"shell-bypass/git-commit-attached-message","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -mnote"}},"expect":"allow"}
+{"id":"shell-bypass/commit-message-starts-like-a-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -m \"-n is the short form\""}},"expect":"allow"}
+{"id":"shell-bypass/git-commit-all-with-message","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -am \"x\""}},"expect":"allow"}
+{"id":"shell-bypass/cp-out-of-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"cp src/A.tsx /tmp/backup.tsx"}},"expect":"allow"}
+{"id":"shell-bypass/redirect-to-log","check":"block-shell-bypass","input":{"tool_input":{"command":"pnpm test >out.log 2>&1"}},"expect":"allow"}
+{"id":"shell-bypass/cp-outside-configured-dirs","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx components/A.tsx"}},"expect":"allow"}
+{"id":"use-effect/outside-product-dirs","check":"block-use-effect","input":{"tool_input":{"path":"components/A.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"allow"}
+{"id":"npm/launcher-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"sudo -u deploy pnpm install"}},"expect":"allow"}
+{"id":"npm/timeout-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"timeout 60 pnpm test"}},"expect":"allow"}
+{"id":"npm/find-exec-cat","check":"block-npm","input":{"tool_input":{"command":"find . -name \"*.ts\" -exec cat {} +"}},"expect":"allow"}
+{"id":"npm/read-yarn-lock","check":"block-npm","input":{"tool_input":{"command":"cat yarn.lock"}},"expect":"allow"}
+{"id":"npm/remove-foreign-lockfiles","check":"block-npm","input":{"tool_input":{"command":"rm yarn.lock bun.lockb"}},"expect":"allow"}
+{"id":"npm/heredoc-with-apostrophe","check":"block-npm","input":{"tool_input":{"command":"cat <<EOF\nDon't\nEOF\nnpm i"}},"expect":"deny"}
+{"id":"npm/quoted-heredoc-with-apostrophe","check":"block-npm","input":{"tool_input":{"command":"cat <<'EOF' > n.md\nDon't\nEOF\nnpm i"}},"expect":"deny"}
+{"id":"npm/heredoc-commit-message","check":"block-npm","input":{"tool_input":{"command":"git commit -F - <<EOF\nfix: don't crash\nEOF\nnpm publish"}},"expect":"deny"}
+{"id":"npm/dollar-quoted-escape","check":"block-npm","input":{"tool_input":{"command":"echo $'it\\'s'; npm i"}},"expect":"deny"}
+{"id":"npm/quoted-parenthesis-in-substitution","check":"block-npm","input":{"tool_input":{"command":"echo ')' \"$(echo \")\")\"; npm i"}},"expect":"deny"}
+{"id":"npm/if-then","check":"block-npm","input":{"tool_input":{"command":"if [ -f package.json ]; then npm install; fi"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/braces-after-or","check":"block-npm","input":{"tool_input":{"command":"test -d node_modules || { npm install; }"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/negated","check":"block-npm","input":{"tool_input":{"command":"! npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/for-loop","check":"block-npm","input":{"tool_input":{"command":"for p in a b; do npm install $p; done"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/cmd-double-slash","check":"block-npm","input":{"tool_input":{"command":"cmd //c npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/cmd-joined-switches","check":"block-npm","input":{"tool_input":{"command":"cmd /d/c npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/powershell-positional","check":"block-npm","input":{"tool_input":{"command":"powershell npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/powershell-abbreviated-command","check":"block-npm","input":{"tool_input":{"command":"powershell -Com \"npm i\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/pwsh-script-block","check":"block-npm","input":{"tool_input":{"command":"pwsh -Command \"& { npm i }\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/descriptor-before-program","check":"block-npm","input":{"tool_input":{"command":"2>/dev/null npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/here-string-to-shell","check":"block-npm","input":{"tool_input":{"command":"bash <<< \"npm i\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/su-command","check":"block-npm","input":{"tool_input":{"command":"su -c \"npm i\""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/winpty","check":"block-npm","input":{"tool_input":{"command":"winpty npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/doas","check":"block-npm","input":{"tool_input":{"command":"doas npm i"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/shell-write-bun-lock","check":"block-npm","input":{"tool_input":{"command":"echo x > bun.lock"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/no-verify-after-heredoc","check":"block-shell-bypass","input":{"tool_input":{"command":"cat <<EOF\ndon't\nEOF\ngit commit -n -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/hooks-path-after-heredoc","check":"block-shell-bypass","input":{"tool_input":{"command":"cat <<EOF\ndon't\nEOF\ngit -c core.hooksPath=x commit -m y"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/exported-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"export GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/x GIT_CONFIG_COUNT=1; git commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/no-verify-inside-if","check":"block-shell-bypass","input":{"tool_input":{"command":"if true; then git commit -n -m x; fi"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-grouped-target-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"cp -rt src/ a"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-grouped-target-flag-harness","check":"block-shell-bypass","input":{"tool_input":{"command":"cp -at .githooks x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-attached-target","check":"block-shell-bypass","input":{"tool_input":{"command":"cp -t.githooks x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-githooks-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp pre-commit .githooks"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/mv-into-cursor-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"mv x.json .cursor"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-workflows-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp ci.yml .github/workflows"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/rm-githooks-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"rm -rf .githooks"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/mv-githooks-dir-away","check":"block-shell-bypass","input":{"tool_input":{"command":"mv .githooks /tmp/x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-in-place-after-other-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -E -i s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-long-in-place","check":"block-shell-bypass","input":{"tool_input":{"command":"sed --in-place s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/tee-quoted-path","check":"block-shell-bypass","input":{"tool_input":{"command":"echo x | tee s\"\"rc/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/redirect-both-streams","check":"block-shell-bypass","input":{"tool_input":{"command":"echo x >&src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/ln-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"ln -sf x src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/commit-message-mentions-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -m \"fix: handle core.hooksPath docs\""}},"expect":"allow"}
+{"id":"shell-bypass/git-grep-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git grep core.hooksPath"}},"expect":"allow"}
+{"id":"shell-bypass/git-log-grep-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git log --grep core.hooksPath"}},"expect":"allow"}
+{"id":"shell-bypass/redirect-to-stderr","check":"block-shell-bypass","input":{"tool_input":{"command":"pnpm test >&2"}},"expect":"allow"}
+{"id":"shell-bypass/list-githooks","check":"block-shell-bypass","input":{"tool_input":{"command":"ls .githooks"}},"expect":"allow"}
+{"id":"shell-bypass/ln-elsewhere","check":"block-shell-bypass","input":{"tool_input":{"command":"ln -s ../shared docs/shared"}},"expect":"allow"}
+{"id":"npm/heredoc-text","check":"block-npm","input":{"tool_input":{"command":"cat <<EOF\nuse pnpm, not the old tool\nEOF"}},"expect":"allow"}
+{"id":"npm/if-then-pnpm","check":"block-npm","input":{"tool_input":{"command":"if [ -f pnpm-lock.yaml ]; then pnpm install; fi"}},"expect":"allow"}
+{"id":"npm/powershell-pnpm","check":"block-npm","input":{"tool_input":{"command":"powershell -NoProfile -Command \"pnpm install\""}},"expect":"allow"}
+{"id":"npm/stderr-to-stdout","check":"block-npm","input":{"tool_input":{"command":"pnpm test 2>&1 | tee out.log"}},"expect":"allow"}
+{"id":"npm/apostrophe-in-windows-path","check":"block-npm","input":{"tool_input":{"command":"cd C:\\repo\\it's && npm i"}},"expect":"deny"}
+{"id":"npm/heredoc-inside-substitution","check":"block-npm","input":{"tool_input":{"command":"printf x \"$(cat <<EOF\nit's\nEOF\n)\"; npm i"}},"expect":"deny"}
+{"id":"npm/unclosed-quote","check":"block-npm","input":{"tool_input":{"command":"echo \"unterminated\nnpm i"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-config-after-directory-option","check":"block-shell-bypass","input":{"tool_input":{"command":"git -C . config core.hooksPath x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-config-unset-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git -C repo config --unset core.hooksPath"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-config-after-no-pager","check":"block-shell-bypass","input":{"tool_input":{"command":"git --no-pager config core.hooksPath x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-exe-config-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git.exe config core.hooksPath x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-quoted-config-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git \"config\" core.hooksPath x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-with-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -c core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/append-to-git-config","check":"block-shell-bypass","input":{"tool_input":{"command":"echo \"[core] hooksPath = x\" >> .git/config"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/rm-git-hooks","check":"block-shell-bypass","input":{"tool_input":{"command":"rm -rf .git/hooks"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/heredoc-shell-line-continuation","check":"block-shell-bypass","input":{"tool_input":{"command":"bash <<EOF\ngit commit \\\n -n -m x\nEOF"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/heredoc-shell-multi-line-quote","check":"block-shell-bypass","input":{"tool_input":{"command":"bash <<EOF\ngit commit -m \"a\nb\" -n\nEOF"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/heredoc-shell-copy-continuation","check":"block-shell-bypass","input":{"tool_input":{"command":"bash <<EOF\ncp x \\\nsrc/a.ts\nEOF"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/shift-operator-is-not-a-heredoc","check":"block-shell-bypass","input":{"tool_input":{"command":"(( x = 1<<2 ))\ngit commit -m \"a\nb\" -n"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/heredoc-shell-launcher-continuation","check":"block-npm","input":{"tool_input":{"command":"bash <<EOF\nsudo -u \\\nroot npm i\nEOF"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/unclosed-quote-in-shell-argument","check":"block-npm","input":{"tool_input":{"command":"bash -c \"npm i"}},"expect":"deny"}
+{"id":"shell-bypass/perl-module-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"perl -Mstrict -ne print src/a.ts"}},"expect":"allow"}
+{"id":"shell-bypass/perl-include-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"perl -Ilib -ne print src/a.ts"}},"expect":"allow"}
+{"id":"shell-bypass/cp-to-capitalized-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp a.apk ~/Desktop/App/"}},"expect":"allow"}
+{"id":"shell-bypass/commit-message-mentions-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -m \"docs: GIT_CONFIG_KEY_0=core.hooksPath\""}},"expect":"allow"}
+{"id":"shell-bypass/grep-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"grep -r \"GIT_CONFIG_KEY_0=core.hooksPath\" docs"}},"expect":"allow"}
+{"id":"shell-bypass/git-clone-with-other-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -c core.autocrlf=false url d"}},"expect":"allow"}
+{"id":"shell-bypass/read-git-config","check":"block-shell-bypass","input":{"tool_input":{"command":"cat .git/config"}},"expect":"allow"}
+{"id":"npm/heredoc-closed-by-parenthesis","check":"block-npm","input":{"tool_input":{"command":"x=\"$(cat <<EOF\nit's\nEOF)\"\nnpm i\necho 'ok'"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/heredoc-delimiter-never-found","check":"block-npm","input":{"tool_input":{"command":"cat <<EOF\nit's\nEOFX\nnpm i\necho 'ok'"}},"expect":"deny"}
+{"id":"shell-bypass/readonly-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"readonly GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/zz GIT_CONFIG_COUNT=1; export GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_COUNT; git commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/powershell-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"$env:GIT_CONFIG_KEY_0 = \"core.hooksPath\""}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/setx-git-config-variable","check":"block-shell-bypass","input":{"tool_input":{"command":"setx GIT_CONFIG_KEY_0 core.hooksPath"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/perl-in-place-behind-warning-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"perl -Wpi -e s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-in-place-behind-binary-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -bi s/a/b/ src/a.ts"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-attached-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -ccore.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-grouped-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone -qc core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-clone-abbreviated-setting","check":"block-shell-bypass","input":{"tool_input":{"command":"git clone --conf=core.hooksPath=x url d"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/sed-script-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"sed -e s/i/x/ src/a.ts"}},"expect":"allow"}
+{"id":"shell-bypass/echo-mentions-export","check":"block-shell-bypass","input":{"tool_input":{"command":"echo \"export GIT_CONFIG_KEY_0=core.hooksPath\""}},"expect":"allow"}
+{"id":"npm/shell-valued-long-option-before-c","check":"block-npm","input":{"tool_input":{"command":"bash --rcfile /dev/null -c \"npm install\""}},"expect":"deny"}
