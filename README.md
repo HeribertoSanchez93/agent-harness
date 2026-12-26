@@ -27,9 +27,9 @@ Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el P
 | Modo | Límite | Cuándo |
 |------|--------|--------|
 | **Por defecto** | **1 hilo secuencial** | Casi todo el trabajo diario y cada MVP V1 |
-| **`swarm` / `zerg` / mesa de directores** | **Máximo 3** frentes en paralelo | Arquitectura compleja con perspectivas contrastantes, o frentes **grandes e independientes** entre sí; cada frente lo lanza el **Orquestador** como Cloud Agent (o subagente) **separado**, no el agente del MVP por dentro |
-| **`mega swarm`** | **Tope absoluto 4** | Solo con **confirmación explícita previa** del usuario |
-| **`deep think` / auditorías** | **2–3 pasadas** enfocadas | Revisiones profundas; sin bucles infinitos de “una pasada más” |
+| **Frentes en paralelo** | **Máximo 3** frentes en paralelo | Arquitectura compleja con perspectivas contrastantes, o frentes **grandes e independientes** entre sí; cada frente lo lanza el **Orquestador** como Cloud Agent (o subagente) **separado**, no el agente del MVP por dentro |
+| **Un cuarto frente** | **Tope absoluto 4** | Solo con **confirmación explícita previa** del usuario |
+| **Auditorías** | **2–3 pasadas** enfocadas | Revisiones profundas; sin bucles infinitos de “una pasada más” |
 
 Misma política documentada para agentes en [base/AGENTS.md — Tope de subagentes](base/AGENTS.md#tope-de-subagentes-y-pasadas).
 
@@ -83,7 +83,7 @@ flowchart TD
 
   DEL -->|"resultados"| O
 
-  PAR["Agentes independientes<br/>(hasta 3 en paralelo — V2 / Mesa de Directores)"]
+  PAR["Agentes independientes<br/>(hasta 3 en paralelo — V2)"]
   O -.->|"alternativa paralela"| PAR
   PAR -.->|"resultados"| O
 
@@ -134,18 +134,22 @@ Resumen operativo alineado con [Cómo se orquesta Software Factory V1](#cómo-se
 agent-harness/
 ├── README.md
 ├── base/
-│   └── AGENTS.md
+│   ├── AGENTS.md
+│   ├── review.json          # reglas de revisión de la base
+│   └── roles/               # orquestador, tester y reviewer
 ├── stacks/
 │   ├── react/
 │   ├── node/
 │   ├── postgres/
 │   ├── python/
 │   └── java/
-├── cmd/harness/             # comando único en Go: harness check
+├── cmd/harness/             # comando único en Go: check, apply y review
 ├── internal/
 │   ├── checks/              # la decisión, una sola copia
 │   ├── shell/               # qué ejecuta una línea de shell
-│   └── adapters/            # entrada y respuesta por arnés
+│   ├── adapters/            # entrada y respuesta por arnés
+│   ├── apply/               # instala reglas, roles y hooks en un proyecto
+│   └── review/              # comprueba el informe del Reviewer
 ├── .github/workflows/ci.yml
 ├── scripts/
 │   └── apply-harness.sh
@@ -396,6 +400,55 @@ Límites conocidos:
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
 
 ---
+
+### Roles e informe del Reviewer
+
+`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en los tres.
+
+| Rol | Qué hace |
+|-----|----------|
+| `harness-orchestrator` | Lleva la entrega por sus pasadas: implementación, pruebas, revisión |
+| `harness-tester` | Corre lint, build, typecheck y pruebas, y reporta cada resultado |
+| `harness-reviewer` | Da un veredicto con evidencia por cada regla de revisión |
+
+| Arnés | Dónde quedan |
+|-------|--------------|
+| Cursor / Grok Build | `.cursor/agents/` |
+| Claude Code | `.claude/agents/` |
+| Gemini CLI | `.gemini/agents/` |
+
+Las reglas de revisión tienen identificador. Las de la base están en `base/review.json` y las de cada stack en `stacks/<stack>/review.json`; el proyecto recibe la lista que le toca en `.harness/review-rules.json`.
+
+El Reviewer escribe `.harness/review-report.json`:
+
+```json
+{
+  "commit": "<git rev-parse HEAD>",
+  "rules": [
+    { "id": "node/rate-limiting", "verdict": "pass", "evidence": "api/_lib/rateLimit.ts:12" }
+  ]
+}
+```
+
+Y un comando lo comprueba:
+
+```bash
+harness review            # en la raíz del proyecto
+harness review <proyecto>
+```
+
+Termina en 0 solo si cada regla tiene exactamente un veredicto (`pass`, `fail` o `not-applicable`) con evidencia, ninguno es `fail`, y nada cambió desde el commit revisado salvo el informe. Con cualquier problema los lista y termina en 2.
+
+Límites:
+
+- El comando comprueba que el informe esté completo y corresponda al commit. No comprueba que la evidencia sea cierta: eso sigue siendo criterio de quien revisa.
+- El CI que instala el stack de React lo corre en cada pull request (trabajo `review`). Necesita el secreto `AGENT_HARNESS_TOKEN` en el proyecto: un token de solo lectura de este repositorio, que es privado. Sin el secreto el trabajo falla. Los pull requests desde un fork y los de Dependabot no reciben secretos, así que también fallan.
+- El trabajo compila `harness` desde la rama `main` de este repositorio, de modo que no pasa hasta que el comando `review` esté en `main`. Un proyecto puede fijar otra versión (un tag o un commit) con la variable de repositorio `AGENT_HARNESS_REF`; sin ella, un cambio en `main` afecta a todos los proyectos a la vez.
+- No corre en los push a `develop` y `main`: tras el merge el árbol ya no es el del commit revisado.
+- Los demás stacks no traen plantilla de CI; ahí se corre a mano. Tampoco está en los hooks de git.
+- La ejecución en GitHub Actions no se probó; se probaron los mismos pasos en las pruebas del comando.
+- Los roles no se probaron en vivo dentro de ningún arnés. Sus formatos se tomaron de la documentación de cada uno.
+- Cursor también lee `.claude/agents/`; si se instalan los dos, usa el de `.cursor/agents/`.
 
 ## Contribuir
 

@@ -30,6 +30,8 @@ Pasadas internas obligatorias antes de dar por cerrada la entrega:
 2. **Tester** — `lint`, `build`, `typecheck` y tests con **0 errores** (ver puerta de entrega abajo).
 3. **Reviewer** — auditoría semántica de `AGENTS.md` (seguridad fail-closed, rate limits, secretos, paginación, etc.).
 
+Cada pasada tiene su rol, que `harness apply` instala como agente del arnés: `harness-orchestrator`, `harness-tester` y `harness-reviewer`. El Reviewer deja `.harness/review-report.json` con un veredicto y su evidencia por cada regla de `.harness/review-rules.json`, y `harness review` comprueba que el informe esté completo, sin ningún `fail` y hecho sobre el commit que se entrega.
+
 ### Gates humanos
 
 - **Gate 1 (antes de ejecutar):** el humano aprueba **alcance** y **Tier** de modelo; no amplíes el diff fuera de lo acordado.
@@ -38,9 +40,9 @@ Pasadas internas obligatorias antes de dar por cerrada la entrega:
 ## Tope de subagentes y pasadas
 
 - **Por defecto:** un solo hilo secuencial. No lances subagentes sin necesidad.
-- **`swarm it` / `zerg it` / `mesa de directores`:** como máximo **3** subagentes en paralelo, solo en frentes grandes e **independientes** entre sí.
-- **`mega swarm`:** tope absoluto de **4** subagentes; requiere **confirmación previa** del usuario.
-- **`deep think` / auditorías:** máximo **2 a 3** pasadas enfocadas; evita bucles infinitos de “una pasada más”.
+- **Frentes en paralelo:** como máximo **3** subagentes en paralelo, solo en frentes grandes e **independientes** entre sí.
+- **Un cuarto frente:** tope absoluto de **4** subagentes; requiere **confirmación previa** del usuario.
+- **Auditorías:** máximo **2 a 3** pasadas enfocadas; evita bucles infinitos de “una pasada más”.
 
 ## Puerta obligatoria de entrega
 

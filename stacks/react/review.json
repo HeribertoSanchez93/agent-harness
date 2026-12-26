@@ -1,0 +1,3 @@
+[
+  { "id": "supply-chain/pnpm", "rule": "Existe pnpm-lock.yaml y ningún lockfile de otro gestor; package.json fija packageManager en pnpm; los lifecycle scripts están bloqueados o auditados; minimumReleaseAge está definido." }
+]

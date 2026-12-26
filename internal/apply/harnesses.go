@@ -15,14 +15,15 @@ import (
 // installer writes what one harness needs in the project. plan reads and
 // validates the existing configuration and returns the write to do later.
 type installer struct {
-	name string
-	plan func(target string, enabled stackChecks) (write func() error, err error)
+	name   string
+	agents string // where the harness looks for the project's agents
+	plan   func(target string, enabled stackChecks) (write func() error, err error)
 }
 
 var installers = []installer{
-	{"cursor", planCursor},
-	{"claude-code", planClaudeCode},
-	{"gemini", planGemini},
+	{"cursor", ".cursor/agents", planCursor},
+	{"claude-code", ".claude/agents", planClaudeCode},
+	{"gemini", ".gemini/agents", planGemini},
 }
 
 type object = map[string]any

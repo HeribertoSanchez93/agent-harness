@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -310,5 +312,159 @@ func TestApplyRejectsAnUnusableInvocation(t *testing.T) {
 				t.Error("the project directory was created")
 			}
 		})
+	}
+}
+
+func reviewRepo(t *testing.T) (dir, commit string) {
+	t.Helper()
+	dir = t.TempDir()
+	git := func(args ...string) string {
+		out, err := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"apply", "--harness", "claude-code", "postgres", dir}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("apply: %d %s", code, stderr.String())
+	}
+	git("add", "-A")
+	git("commit", "-q", "-m", "first")
+	return dir, git("rev-parse", "HEAD")
+}
+
+func writeReport(t *testing.T, dir, commit, failing string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".harness", "review-rules.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules []struct{ ID string }
+	if err := json.Unmarshal(data, &rules); err != nil || len(rules) < 3 {
+		t.Fatalf("rules: %v %v", rules, err)
+	}
+	var findings []string
+	for _, rule := range rules {
+		verdict := "pass"
+		if rule.ID == failing {
+			verdict = "fail"
+		}
+		findings = append(findings, fmt.Sprintf(`{"id":%q,"verdict":%q,"evidence":"src/db.ts:1"}`, rule.ID, verdict))
+	}
+	report := fmt.Sprintf(`{"commit":%q,"rules":[%s]}`, commit, strings.Join(findings, ","))
+	if err := os.WriteFile(filepath.Join(dir, ".harness", "review-report.json"), []byte(report), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReviewApprovesACompleteReportOnTheReviewedCommit(t *testing.T) {
+	dir, commit := reviewRepo(t)
+	writeReport(t, dir, commit, "")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"review", dir}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d: %s", code, stderr.String())
+	}
+	// The binary carries the roles: apply installed them from its own files.
+	if _, err := os.Stat(filepath.Join(dir, ".claude", "agents", "harness-reviewer.md")); err != nil {
+		t.Errorf("the Reviewer role was not installed: %v", err)
+	}
+	if !strings.Contains(stdout.String(), "none failed") || !strings.Contains(stdout.String(), commit) {
+		t.Errorf("stdout = %q", stdout.String())
+	}
+}
+
+func mustWrite(t *testing.T, file, content string) {
+	t.Helper()
+	if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReviewDeniesWhatTheReportDoesNotCover(t *testing.T) {
+	for name, tc := range map[string]struct {
+		prepare func(dir, commit string)
+		want    string
+	}{
+		"no report":   {func(string, string) {}, "no report"},
+		"failed rule": {func(dir, commit string) { writeReport(t, dir, commit, "postgres/transactions") }, "postgres/transactions: fail"},
+		"code changed": {func(dir, commit string) {
+			writeReport(t, dir, commit, "")
+			mustWrite(t, filepath.Join(dir, "db.ts"), "x")
+		}, "changed since the reviewed commit"},
+		"report is not JSON": {func(dir, commit string) {
+			mustWrite(t, filepath.Join(dir, ".harness", "review-report.json"), "approved")
+		}, "review-report.json"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, commit := reviewRepo(t)
+			tc.prepare(dir, commit)
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"review", dir}, strings.NewReader(""), &stdout, &stderr)
+			if code != exitDenied || !strings.Contains(stderr.String(), tc.want) || stdout.Len() != 0 {
+				t.Errorf("code = %d, stdout = %q, stderr = %q; want %d and %q", code, stdout.String(), stderr.String(), exitDenied, tc.want)
+			}
+		})
+	}
+}
+
+// The invocation is refused for what is wrong with it, on a project whose
+// report would otherwise be approved.
+func TestReviewRejectsAnUnusableInvocation(t *testing.T) {
+	dir, commit := reviewRepo(t)
+	writeReport(t, dir, commit, "")
+	for name, tc := range map[string]struct {
+		args []string
+		want string
+	}{
+		"unknown flag":        {[]string{"review", "--yes", dir}, "unknown flag --yes"},
+		"flag with no value":  {[]string{"review", dir, "--report"}, "--report needs a file"},
+		"empty report name":   {[]string{"review", "--report=", dir}, "--report needs a file"},
+		"empty rules name":    {[]string{"review", "--rules", "", dir}, "--rules needs a file"},
+		"more than a project": {[]string{"review", dir, dir}, "more than one project"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := run(tc.args, strings.NewReader(""), &stdout, &stderr); code != exitDenied || !strings.Contains(stderr.String(), tc.want) {
+			t.Errorf("%s: code = %d, stderr = %q; want %d and %q", name, code, stderr.String(), exitDenied, tc.want)
+		}
+	}
+}
+
+// --rules and --report name the files that are read, in both spellings.
+func TestReviewReadsTheFilesItIsGiven(t *testing.T) {
+	dir, commit := reviewRepo(t)
+	elsewhere := t.TempDir()
+	rules, report := filepath.Join(elsewhere, "rules.json"), filepath.Join(elsewhere, "report.json")
+	data, err := os.ReadFile(filepath.Join(dir, ".harness", "review-rules.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustWrite(t, rules, string(data))
+	move := func(failing string) {
+		writeReport(t, dir, commit, failing)
+		if err := os.Rename(filepath.Join(dir, ".harness", "review-report.json"), report); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	move("")
+	for _, args := range [][]string{{"review", "--rules", rules, "--report", report, dir}, {"review", "--rules=" + rules, "--report=" + report, dir}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, strings.NewReader(""), &stdout, &stderr); code != 0 {
+			t.Errorf("%v: code = %d: %s", args[1:3], code, stderr.String())
+		}
+	}
+
+	move("postgres/transactions")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"review", "--report", report, dir}, strings.NewReader(""), &stdout, &stderr); code != exitDenied || !strings.Contains(stderr.String(), "postgres/transactions: fail") {
+		t.Errorf("the named report was not the one read: code = %d, stderr = %q", code, stderr.String())
+	}
+
+	mustWrite(t, rules, `[{"id":"only/this","rule":"x"}]`)
+	stderr.Reset()
+	if code := run([]string{"review", "--rules", rules, "--report", report, dir}, strings.NewReader(""), &stdout, &stderr); code != exitDenied || !strings.Contains(stderr.String(), "only/this: no verdict") {
+		t.Errorf("the named rules were not the ones read: code = %d, stderr = %q", code, stderr.String())
 	}
 }
