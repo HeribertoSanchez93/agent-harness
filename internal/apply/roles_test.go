@@ -110,3 +110,40 @@ func TestApplyRejectsABadRoleOrRuleListBeforeWriting(t *testing.T) {
 		}
 	}
 }
+
+// A rule two stacks share is written in both lists; the lists of every stack
+// must still combine, so a wording fix in one of them cannot break apply.
+func TestTheReviewRulesOfEveryStackCombine(t *testing.T) {
+	entries, err := os.ReadDir("../../stacks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stacks []string
+	for _, entry := range entries {
+		if entry.IsDir() {
+			stacks = append(stacks, entry.Name())
+		}
+	}
+	rules, err := readReviewRules(repo, stacks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stacks) < 3 || len(rules) < 10 {
+		t.Errorf("%d stacks, %d rules", len(stacks), len(rules))
+	}
+}
+
+// The real files bring the three roles.
+func TestTheRepositoryBringsTheRoles(t *testing.T) {
+	roles, err := readRoles(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, role := range roles {
+		names = append(names, role.name)
+	}
+	if strings.Join(names, " ") != "harness-orchestrator harness-reviewer harness-tester" {
+		t.Errorf("roles = %v", names)
+	}
+}

@@ -214,6 +214,11 @@ func runReview(args []string, stdout, stderr io.Writer) int {
 			i++
 			value = args[i]
 		}
+		if value == "" {
+			// An empty name must not fall back to the project's own file.
+			fmt.Fprintf(stderr, "harness review: %s needs a file\n%s\n", name, reviewUsage)
+			return exitDenied
+		}
 		if name == "--rules" {
 			rulesFile = value
 		} else {
@@ -267,14 +272,25 @@ func reviewProject(project, rulesFile, reportFile string) (problems []string, su
 	if err != nil {
 		return nil, "", fmt.Errorf("%s: %v", reportFile, err)
 	}
-	inProject := reportFile
-	if abs, err := filepath.Abs(reportFile); err == nil {
-		if root, err := filepath.Abs(project); err == nil {
-			if rel, err := filepath.Rel(root, abs); err == nil {
-				inProject = rel
-			}
-		}
-	}
-	problems = append(review.Check(rules, report), review.Tree(project, report.Commit, filepath.ToSlash(inProject))...)
+	problems = append(review.Check(rules, report), review.Tree(project, report.Commit, reportInProject(project, reportFile))...)
 	return problems, fmt.Sprintf("%d rule(s) judged, none failed, on commit %s", len(rules), report.Commit), nil
+}
+
+// reportInProject is the report's path as git names it: from the project,
+// with forward slashes. When that cannot be worked out the path is left as
+// given; the report then counts as one more changed file, which denies.
+func reportInProject(project, report string) string {
+	root, err := filepath.Abs(project)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	file, err := filepath.Abs(report)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	inside, err := filepath.Rel(root, file)
+	if err != nil {
+		return filepath.ToSlash(report)
+	}
+	return filepath.ToSlash(inside)
 }

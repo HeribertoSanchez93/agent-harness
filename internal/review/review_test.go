@@ -15,7 +15,7 @@ func finding(id, verdict, evidence string) Finding {
 }
 
 func TestCheckAcceptsACompleteReport(t *testing.T) {
-	report := Report{Commit: "0123abc", Rules: []Finding{
+	report := Report{Commit: "0123abc", Findings: []Finding{
 		finding("postgres/transactions", "not-applicable", "no writes"),
 		finding("node/rate-limiting", "pass", "api/limit.ts:3"),
 	}}
@@ -35,6 +35,8 @@ func TestCheckNamesEveryProblem(t *testing.T) {
 		"rule judged twice":    {Report{"0123abc", append(append([]Finding{}, complete...), complete[0])}, "node/rate-limiting: more than one verdict"},
 		"unknown verdict":      {Report{"0123abc", []Finding{complete[0], finding("postgres/transactions", "ok", "b:2")}}, `postgres/transactions: verdict "ok"`},
 		"no evidence":          {Report{"0123abc", []Finding{complete[0], finding("postgres/transactions", "pass", "  ")}}, "postgres/transactions: no evidence"},
+		"failed, no evidence":  {Report{"0123abc", []Finding{complete[0], finding("postgres/transactions", "fail", "")}}, "postgres/transactions: fail, with no evidence"},
+		"not hexadecimal":      {Report{strings.Repeat("g", 64), complete}, "commit"},
 		"failed rule":          {Report{"0123abc", []Finding{complete[0], finding("postgres/transactions", "fail", "db.ts:9")}}, "postgres/transactions: fail (db.ts:9)"},
 		"no commit":            {Report{"", complete}, "commit"},
 		"commit is not an id":  {Report{"--output=x", complete}, "commit"},
@@ -122,5 +124,32 @@ func TestTreeAcceptsOnlyTheReviewedCommit(t *testing.T) {
 
 	if problems := Tree(dir, "0000000000000000000000000000000000000000", report); len(problems) != 1 {
 		t.Errorf("unknown commit: problems = %q", problems)
+	}
+}
+
+// A project may be a folder of a larger repository: only what is inside it
+// counts, and the report is named from the project.
+func TestTreeLooksOnlyInsideTheProject(t *testing.T) {
+	const report = ".harness/review-report.json"
+	repo := t.TempDir()
+	git(t, repo, "init", "-q")
+	write(t, repo, "web/src/app.ts", "one\n")
+	write(t, repo, "docs/notes.md", "one\n")
+	git(t, repo, "add", "-A")
+	git(t, repo, "commit", "-q", "-m", "first")
+	reviewed := git(t, repo, "rev-parse", "HEAD")
+	project := filepath.Join(repo, "web")
+
+	write(t, project, report, "{}")
+	write(t, repo, "docs/notes.md", "two\n")
+	if problems := Tree(project, reviewed, report); len(problems) != 0 {
+		t.Errorf("only the report changed inside the project: problems = %q", problems)
+	}
+	for i := 0; i < 7; i++ {
+		write(t, project, "src/new"+string(rune('a'+i))+".ts", "x\n")
+	}
+	problems := Tree(project, reviewed, report)
+	if len(problems) != 1 || !strings.HasPrefix(problems[0], "7 file(s) changed") || strings.Count(problems[0], "src/new") != 5 {
+		t.Errorf("problems = %q, want 7 files counted and 5 named", problems)
 	}
 }

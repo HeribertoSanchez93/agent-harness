@@ -21,8 +21,8 @@ type Rule struct {
 
 // Report is what the Reviewer writes.
 type Report struct {
-	Commit string    `json:"commit"`
-	Rules  []Finding `json:"rules"`
+	Commit   string    `json:"commit"`
+	Findings []Finding `json:"rules"`
 }
 
 // Finding is the verdict on one rule.
@@ -41,7 +41,7 @@ const (
 
 var (
 	ruleID   = regexp.MustCompile(`^[a-z0-9-]+/[a-z0-9-]+$`)
-	commitID = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	commitID = regexp.MustCompile(`^[0-9a-f]{7,64}$`)
 )
 
 // ParseRules reads a list of rules. Ids are unique and every rule has text.
@@ -84,9 +84,11 @@ func strict(data []byte, v any) error {
 	return nil
 }
 
-// Check returns what keeps the report from approving the rules: a rule with
-// no verdict, with more than one, with a verdict that is not one of the three
-// or with no evidence; a rule that is not of this project; a rule that fails.
+// Check returns what keeps the report from approving the rules: a commit
+// that is not a commit id; a rule with no verdict, with more than one, with a
+// verdict that is not one of the three or with no evidence; a rule that is
+// not of this project; a rule that fails. A rule judged more than once is
+// reported for that alone.
 func Check(rules []Rule, report Report) []string {
 	var problems []string
 	if !commitID.MatchString(report.Commit) {
@@ -97,7 +99,7 @@ func Check(rules []Rule, report Report) []string {
 		known[rule.ID] = true
 	}
 	judged := map[string]int{}
-	for _, finding := range report.Rules {
+	for _, finding := range report.Findings {
 		judged[finding.ID]++
 	}
 	for _, rule := range rules {
@@ -109,7 +111,7 @@ func Check(rules []Rule, report Report) []string {
 		}
 	}
 	reported := map[string]bool{}
-	for _, finding := range report.Rules {
+	for _, finding := range report.Findings {
 		if !known[finding.ID] {
 			if !reported[finding.ID] {
 				problems = append(problems, fmt.Sprintf("%s: not a rule of this project", finding.ID))
@@ -128,6 +130,8 @@ func Check(rules []Rule, report Report) []string {
 		}
 		evidence := strings.TrimSpace(finding.Evidence)
 		switch {
+		case finding.Verdict == Fail && evidence == "":
+			problems = append(problems, finding.ID+": fail, with no evidence")
 		case evidence == "":
 			problems = append(problems, finding.ID+": no evidence")
 		case finding.Verdict == Fail:
