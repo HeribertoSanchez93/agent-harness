@@ -21,10 +21,9 @@ type Action struct {
 // File is one file an action creates, edits, moves or deletes, with the text
 // the action writes to it or replaces in it.
 //
-// The text lives next to its path, and nowhere else, on purpose: a rule that
-// reads text can only reach it through the file it belongs to. An action that
-// changes several files (a patch) must never be judged as if the text of one
-// file were written to another.
+// An action that changes several files (a patch) must never be judged as if
+// the text of one file were written to another, so a rule never receives the
+// action: it receives one File at a time (see Rule).
 type File struct {
 	Path    string // empty when the tool names no file for the text
 	Content string
@@ -81,17 +80,52 @@ func FailClosed(check, reason string) Verdict {
 // settings.
 type Check func(Action, Settings) Verdict
 
-var registry = map[string]Check{
-	"use-effect":   UseEffect,
-	"pnpm-only":    PnpmOnly,
-	"lint-config":  LintConfig,
-	"shell-bypass": ShellBypass,
+// Rule is how a check is written: one function that judges a single file and
+// one that judges the shell command. Either may be nil.
+//
+// A rule is never handed the whole action. It cannot see two files at once,
+// so it cannot judge the text of one file by the path of another, and it
+// cannot relate a file to the command. Only a Rule can be registered.
+type Rule struct {
+	File    func(File, Settings) Verdict
+	Command func(command string, s Settings) Verdict
 }
+
+// Check judges an action piece by piece: it is denied when one of its files
+// is denied or its command is denied, and by nothing else.
+func (r Rule) Check(a Action, s Settings) Verdict {
+	if r.File != nil {
+		for _, f := range a.Files {
+			if v := r.File(f, s); v.Deny {
+				return v
+			}
+		}
+	}
+	if r.Command != nil && a.Command != "" {
+		return r.Command(a.Command, s)
+	}
+	return allow()
+}
+
+var registry = map[string]Rule{
+	"use-effect":   useEffect,
+	"pnpm-only":    pnpmOnly,
+	"lint-config":  lintConfig,
+	"shell-bypass": shellBypass,
+}
+
+// The checks, as functions over a whole action.
+var (
+	UseEffect   Check = useEffect.Check
+	PnpmOnly    Check = pnpmOnly.Check
+	LintConfig  Check = lintConfig.Check
+	ShellBypass Check = shellBypass.Check
+)
 
 // Lookup returns the check registered under name.
 func Lookup(name string) (Check, bool) {
-	check, ok := registry[name]
-	return check, ok
+	rule, ok := registry[name]
+	return rule.Check, ok
 }
 
 // slashed returns a path or command line with forward slashes only.

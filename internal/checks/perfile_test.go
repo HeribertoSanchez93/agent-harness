@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -70,7 +71,8 @@ func firstText(o map[string]any, keys ...string) string {
 // judge the text of one file by the path of another: the action is denied
 // exactly when one of its files, taken alone, is denied.
 //
-// This runs over every registered check, so a rule added later is held to it.
+// It holds by construction (see Rule); this pins it over the registered checks
+// with the edits of the case table.
 func TestEveryCheckJudgesEachFileOnItsOwn(t *testing.T) {
 	corpus := editCorpus(t)
 	var names []string
@@ -80,7 +82,7 @@ func TestEveryCheckJudgesEachFileOnItsOwn(t *testing.T) {
 	sort.Strings(names)
 
 	for _, name := range names {
-		check := registry[name]
+		check := registry[name].Check
 		alone := make([]bool, len(corpus))
 		denied := 0
 		for i, file := range corpus {
@@ -138,5 +140,116 @@ func TestEditGivesTheTextToEveryPath(t *testing.T) {
 	}
 	if got := Edit(""); len(got.Files) != 0 {
 		t.Errorf("an empty edit has files: %v", got.Files)
+	}
+}
+
+// A rule is handed one file at a time, and the command apart from the files.
+// It has no way to look at a second file, which is what keeps a rule written
+// later from judging the text of one file by the path of another.
+func TestARuleSeesOneFileAtATime(t *testing.T) {
+	var files []File
+	var commands []string
+	spy := Rule{
+		File:    func(f File, _ Settings) Verdict { files = append(files, f); return allow() },
+		Command: func(c string, _ Settings) Verdict { commands = append(commands, c); return allow() },
+	}
+	action := Action{Files: []File{{"src/a.tsx", "one"}, {"docs/b.md", "two"}, {"", "three"}}, Command: "ls"}
+
+	if v := spy.Check(action, DefaultSettings()); v.Deny {
+		t.Fatal("denied")
+	}
+	if len(files) != 3 || files[0] != action.Files[0] || files[1] != action.Files[1] || files[2] != action.Files[2] {
+		t.Errorf("files seen = %v", files)
+	}
+	if len(commands) != 1 || commands[0] != "ls" {
+		t.Errorf("commands seen = %v", commands)
+	}
+}
+
+// Whatever a rule decides about single files, the action is denied exactly
+// when one of its pieces is. The rules here are the kind that used to go
+// wrong: they relate a path to a text.
+func TestAnActionIsDeniedExactlyWhenAPieceIs(t *testing.T) {
+	rules := map[string]Rule{
+		"marker in product code": {File: func(f File, _ Settings) Verdict {
+			if strings.Contains(f.Path, "src/") && strings.Contains(f.Content, "dangerouslySetInnerHTML") {
+				return deny("x", "x")
+			}
+			return allow()
+		}},
+		"statement in migrations": {File: func(f File, _ Settings) Verdict {
+			if strings.HasPrefix(f.Path, "migrations/") && strings.Contains(f.Content, "DROP TABLE") {
+				return deny("x", "x")
+			}
+			return allow()
+		}, Command: func(c string, _ Settings) Verdict {
+			if strings.Contains(c, "psql") {
+				return deny("x", "x")
+			}
+			return allow()
+		}},
+		"files only":   {File: func(f File, _ Settings) Verdict { return allow() }},
+		"command only": {Command: func(string, Settings) Verdict { return deny("x", "x") }},
+		"empty":        {},
+	}
+	files := []File{
+		{"src/Html.tsx", "dangerouslySetInnerHTML"}, {"src/Ok.tsx", "<div/>"}, {"docs/html.md", "dangerouslySetInnerHTML"},
+		{"migrations/001.sql", "DROP TABLE users"}, {"migrations/002.sql", "SELECT 1"}, {"notes.md", "DROP TABLE users"}, {"", "DROP TABLE"},
+	}
+	commands := []string{"", "ls", "psql -c 'select 1'"}
+
+	for name, rule := range rules {
+		pieceDenied := func(f File) bool { return rule.File != nil && rule.File(f, DefaultSettings()).Deny }
+		for _, first := range files {
+			for _, second := range files {
+				for _, command := range commands {
+					want := pieceDenied(first) || pieceDenied(second) ||
+						(command != "" && rule.Command != nil && rule.Command(command, DefaultSettings()).Deny)
+					got := rule.Check(Action{Files: []File{first, second}, Command: command}, DefaultSettings()).Deny
+					if got != want {
+						t.Errorf("%s: %v + %v + %q: denied = %v, want %v", name, first, second, command, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// The commands of the case table, for the same property across files and
+// command: a file never changes how a command is judged, nor the reverse.
+func TestEveryCheckJudgesFilesAndCommandApart(t *testing.T) {
+	table, err := os.ReadFile("../../tests/cases.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var commands []string
+	for _, line := range strings.Split(string(table), "\n") {
+		var row struct {
+			Input struct {
+				Tool map[string]any `json:"tool_input"`
+			} `json:"input"`
+		}
+		if json.Unmarshal([]byte(line), &row) == nil {
+			if c := firstText(row.Input.Tool, "command"); c != "" && len(commands) < 60 {
+				commands = append(commands, c)
+			}
+		}
+	}
+	if len(commands) < 30 {
+		t.Fatalf("only %d commands found in the case table", len(commands))
+	}
+	files := editCorpus(t)
+
+	for name, rule := range registry {
+		for _, command := range commands {
+			commandDenied := rule.Check(Action{Command: command}, DefaultSettings()).Deny
+			for _, file := range files {
+				fileDenied := rule.Check(Action{Files: []File{file}}, DefaultSettings()).Deny
+				got := rule.Check(Action{Files: []File{file}, Command: command}, DefaultSettings()).Deny
+				if got != (fileDenied || commandDenied) {
+					t.Errorf("%s: %v + %q: denied = %v, want %v", name, file, command, got, fileDenied || commandDenied)
+				}
+			}
+		}
 	}
 }

@@ -30,17 +30,24 @@ func isForeignLockfile(path string) bool {
 
 // PnpmOnly blocks every package manager other than pnpm (npm, npx, yarn, bun
 // and bunx) and blocks creating or editing their lockfiles.
-func PnpmOnly(a Action, _ Settings) Verdict {
-	denyLock := deny(
-		"Bloqueado: package-lock.json, yarn.lock y bun.lock están prohibidos. Usa pnpm-lock.yaml.",
-		"Política Node/React: no crees ni edites el lockfile de otro gestor de paquetes (package-lock.json, npm-shrinkwrap.json, yarn.lock, bun.lock, bun.lockb). El lockfile del proyecto debe ser pnpm-lock.yaml.",
-	)
+var pnpmOnly = Rule{
+	File: func(f File, _ Settings) Verdict {
+		if isForeignLockfile(f.Path) {
+			return denyForeignLock
+		}
+		return allow()
+	},
+	Command: pnpmOnlyCommand,
+}
 
-	if anyOf(a.Paths(), isForeignLockfile) {
-		return denyLock
-	}
+var denyForeignLock = deny(
+	"Bloqueado: package-lock.json, yarn.lock y bun.lock están prohibidos. Usa pnpm-lock.yaml.",
+	"Política Node/React: no crees ni edites el lockfile de otro gestor de paquetes (package-lock.json, npm-shrinkwrap.json, yarn.lock, bun.lock, bun.lockb). El lockfile del proyecto debe ser pnpm-lock.yaml.",
+)
 
-	cmds, err := shell.Commands(a.Command)
+func pnpmOnlyCommand(command string, _ Settings) Verdict {
+	denyLock := denyForeignLock
+	cmds, err := shell.Commands(command)
 	if err != nil {
 		return FailClosed("pnpm-only", err.Error())
 	}

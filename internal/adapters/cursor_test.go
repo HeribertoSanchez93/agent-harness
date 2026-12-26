@@ -124,3 +124,38 @@ func TestCursorDecodeReadsNotebookEdits(t *testing.T) {
 		t.Errorf("action = %+v, want the notebook path and its new source", got)
 	}
 }
+
+// An entry of "edits" or "files" may carry its own text. Text that is not
+// read is text no rule can deny.
+func TestDecodeReadsTheTextOfEveryEntry(t *testing.T) {
+	const effect = "useEffect(() => {})"
+	for name, input := range map[string]string{
+		"files entry with content":  `{"tool_input":{"files":[{"path":"src/App.tsx","content":"` + effect + `"}]}}`,
+		"files entry with contents": `{"files":[{"file_path":"src/App.tsx","contents":"` + effect + `"}]}`,
+		"edits entry with content":  `{"tool_input":{"path":"src/App.tsx","edits":[{"content":"` + effect + `"}]}}`,
+		"edits entry with source":   `{"path":"src/App.tsx","edits":[{"new_source":"` + effect + `"}]}`,
+	} {
+		got, err := decode([]byte(input))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if want := checks.Edit(effect, "src/App.tsx"); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: action = %+v, want %+v", name, got, want)
+		}
+		if v := checks.UseEffect(got, checks.DefaultSettings()); !v.Deny {
+			t.Errorf("%s: useEffect in product code was allowed", name)
+		}
+	}
+}
+
+// These tools send their texts for the paths they name without saying which
+// text goes where, so every path is judged with all of it.
+func TestDecodeGivesEveryPathTheTextOfTheCall(t *testing.T) {
+	got, err := decode([]byte(`{"files":[{"path":"docs/a.md","content":"useEffect()"},{"path":"src/b.tsx","content":"x"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := checks.Edit("useEffect()\nx", "docs/a.md", "src/b.tsx"); !reflect.DeepEqual(got, want) {
+		t.Errorf("action = %+v, want %+v", got, want)
+	}
+}

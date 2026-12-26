@@ -96,10 +96,18 @@ func contents(tool object) []string {
 			found = append(found, text)
 		}
 	}
-	for _, edit := range objectsOf(tool, "edits") {
-		for _, key := range []string{"new_string", "old_string"} {
-			if text, ok := edit[key].(string); ok {
-				found = append(found, text)
+	// An entry of "edits" or "files" may bring its own text under any of the
+	// known names.
+	for _, list := range []string{"edits", "files"} {
+		for _, entry := range objectsOf(tool, list) {
+			keys := contentKeys
+			if list == "edits" {
+				keys = append([]string{"new_string", "old_string"}, "contents", "content", "instructions", "new_source")
+			}
+			for _, key := range keys {
+				if text, ok := entry[key].(string); ok {
+					found = append(found, text)
+				}
 			}
 		}
 	}

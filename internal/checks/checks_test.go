@@ -51,8 +51,8 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 }
 
 func TestEmptyActionIsAllowed(t *testing.T) {
-	for name, check := range registry {
-		if v := check(Action{}, DefaultSettings()); v.Deny {
+	for name, rule := range registry {
+		if v := rule.Check(Action{}, DefaultSettings()); v.Deny {
 			t.Errorf("%s denies an action with no path, content or command", name)
 		}
 	}
