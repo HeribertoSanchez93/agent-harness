@@ -43,6 +43,10 @@ var parityInputs = []struct {
 	{check: "block-npm", input: `{"tool_input":{"path":"packages/web/package-lock.json","content":"{}"}}`},
 	{check: "block-npm", input: `{"command":"npm ci","tool_input":{}}`},
 	{check: "block-npm", input: `{"tool_input":{"files":["package-lock.json"]}}`, goStricter: true},
+	// Nested deeper than the analyzer follows: the scripts give up and allow.
+	{check: "block-npm", input: `{"tool_input":{"command":"echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(echo $(npm install)))))))))"}}`, goStricter: true},
+	// A tool_input that is not an object cannot be read.
+	{check: "block-npm", input: `{"tool_input":["npm install"]}`, goStricter: true},
 
 	// lint-config
 	{check: "block-eslint-config-edit", input: `{"tool_input":{"path":"eslint.config.mjs","content":"export default []"}}`},

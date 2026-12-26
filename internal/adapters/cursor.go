@@ -33,7 +33,10 @@ func (Cursor) Decode(input []byte) (checks.Action, error) {
 	if err := json.Unmarshal(input, &data); err != nil || data == nil {
 		return checks.Action{}, errors.New("JSON de entrada malformado")
 	}
-	tool := toolInput(data)
+	tool, err := toolInput(data)
+	if err != nil {
+		return checks.Action{}, err
+	}
 
 	action := checks.Action{
 		Paths:   paths(tool),
@@ -46,28 +49,18 @@ func (Cursor) Decode(input []byte) (checks.Action, error) {
 	return action, nil
 }
 
-// toolInput returns the object that carries the tool's arguments.
-func toolInput(data object) object {
+// toolInput returns the object that carries the tool's arguments: the value
+// of "tool_input", or the whole input when that key is absent or null. A
+// tool_input of any other shape cannot be read and is an error.
+func toolInput(data object) (object, error) {
 	switch v := data["tool_input"].(type) {
 	case object:
-		return v
+		return v, nil
 	case nil:
-		return data
-	case string:
-		if v == "" {
-			return data
-		}
-	case bool:
-		if !v {
-			return data
-		}
-	case float64:
-		if v == 0 {
-			return data
-		}
+		return data, nil
+	default:
+		return nil, errors.New("tool_input no es un objeto")
 	}
-	// A tool_input of any other shape carries no arguments.
-	return object{}
 }
 
 // paths collects every file path the tool names: its own, and the ones of
@@ -148,7 +141,8 @@ type cursorResponse struct {
 	AgentMessage string `json:"agent_message,omitempty"`
 }
 
-// Respond always returns exit code 0: Cursor reads the decision from stdout.
+// Respond returns exit code 0, because Cursor reads the decision from stdout.
+// The only exception is a response that could not be written.
 func (Cursor) Respond(w io.Writer, v checks.Verdict) int {
 	response := cursorResponse{Permission: "allow"}
 	if v.Deny {
@@ -160,7 +154,7 @@ func (Cursor) Respond(w io.Writer, v checks.Verdict) int {
 	if err := encoder.Encode(response); err != nil {
 		// The decision could not be delivered; a failing exit code is the
 		// only signal left.
-		return 2
+		return ExitDenied
 	}
 	return 0
 }

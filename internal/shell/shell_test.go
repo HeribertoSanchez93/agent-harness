@@ -7,7 +7,8 @@ import (
 
 func programs(line string) []string {
 	var names []string
-	for _, c := range Commands(line) {
+	cmds, _ := Commands(line)
+	for _, c := range cmds {
 		if name, _ := c.Program(); name != "" {
 			names = append(names, name)
 		}
@@ -67,7 +68,10 @@ func TestCommandsReportsRedirections(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.line, func(t *testing.T) {
-			cmds := Commands(tt.line)
+			cmds, err := Commands(tt.line)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if len(cmds) != 1 {
 				t.Fatalf("got %d commands, want 1", len(cmds))
 			}
@@ -86,14 +90,35 @@ func TestRedirWrites(t *testing.T) {
 	}
 }
 
-func TestCommandsStopsAtMaxDepth(t *testing.T) {
-	line := "npm install"
-	for i := 0; i <= maxDepth; i++ {
+func nest(line string, levels int) string {
+	for i := 0; i < levels; i++ {
 		line = "echo $(" + line + ")"
 	}
-	for _, name := range programs(line) {
-		if name == "npm" {
-			t.Fatal("recursion went past maxDepth")
+	return line
+}
+
+func TestCommandsFollowsUpToMaxDepth(t *testing.T) {
+	cmds, err := Commands(nest("npm install", maxDepth))
+	if err != nil {
+		t.Fatalf("unexpected error at the limit: %v", err)
+	}
+	if name, _ := cmds[0].Program(); name != "npm" {
+		t.Errorf("innermost program = %q, want npm", name)
+	}
+}
+
+// A line that cannot be followed to the end must not look harmless.
+func TestCommandsRefusesDeeperNesting(t *testing.T) {
+	for _, line := range []string{
+		nest("npm install", maxDepth+1),
+		"ls; " + nest("npm install", maxDepth+1),
+	} {
+		cmds, err := Commands(line)
+		if err != ErrTooDeep {
+			t.Errorf("error = %v, want ErrTooDeep", err)
+		}
+		if len(cmds) != 0 {
+			t.Errorf("got %d commands along with the error, want none", len(cmds))
 		}
 	}
 }

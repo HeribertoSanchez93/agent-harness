@@ -9,6 +9,9 @@ import (
 	"github.com/HeribertoSanchez93/agent-harness/internal/checks"
 )
 
+// ExitDenied is the exit code for a denial that no adapter could phrase.
+const ExitDenied = 2
+
 // Adapter speaks the hook contract of one AI harness.
 type Adapter interface {
 	// Decode reads the hook input. An error means the action could not be

@@ -41,20 +41,12 @@ func LintConfig(a Action) Verdict {
 		return denyEdit
 	}
 
-	for _, cmd := range shell.Commands(a.Command) {
-		for _, r := range cmd.Redirs {
-			if r.Writes() && isLintConfig(r.Target) {
-				return denyEdit
-			}
-		}
-
-		name, args := cmd.Program()
-		if !configWriters[name] {
-			continue
-		}
-		// sed and perl only write when asked to edit in place.
-		writes := (name != "sed" && name != "perl") || editsInPlace(args)
-		if writes && anyOf(args, isLintConfig) {
+	cmds, err := shell.Commands(a.Command)
+	if err != nil {
+		return FailClosed("lint-config", err.Error())
+	}
+	for _, cmd := range cmds {
+		if redirectsTo(cmd, isLintConfig) || writesTo(cmd, configWriters, isLintConfig) {
 			return denyEdit
 		}
 	}

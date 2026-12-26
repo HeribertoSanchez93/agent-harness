@@ -50,9 +50,9 @@ func TestCursorDecode(t *testing.T) {
 			want:  checks.Action{Command: "ls"},
 		},
 		{
-			name:  "tool_input of an unexpected shape carries nothing",
-			input: `{"tool_input":["src/App.tsx"],"path":"ignored.ts"}`,
-			want:  checks.Action{},
+			name:  "null tool_input falls back to the top level",
+			input: `{"tool_input":null,"path":"src/App.tsx"}`,
+			want:  checks.Action{Paths: []string{"src/App.tsx"}},
 		},
 		{
 			name:  "non-string values are ignored",
@@ -75,7 +75,11 @@ func TestCursorDecode(t *testing.T) {
 }
 
 func TestCursorDecodeRejectsWhatItCannotRead(t *testing.T) {
-	for _, input := range []string{"", "   \n", "{broken", "null", `"text"`, "[]", "42"} {
+	for _, input := range []string{
+		"", "   \n", "{broken", "null", `"text"`, "[]", "42",
+		`{"tool_input":["src/App.tsx"]}`, `{"tool_input":"src/App.tsx"}`,
+		`{"tool_input":""}`, `{"tool_input":false}`, `{"tool_input":7}`,
+	} {
 		if _, err := (Cursor{}).Decode([]byte(input)); err == nil {
 			t.Errorf("input %q was accepted", input)
 		}

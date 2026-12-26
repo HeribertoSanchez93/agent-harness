@@ -3,17 +3,25 @@
 //
 // It is a deliberately small approximation of shell syntax, shared by every
 // check that needs to know which program a command line runs and which files
-// it writes. It does not expand variables, globs or aliases.
+// it writes. It does not expand variables, globs or aliases, and it does not
+// look for substitutions inside double quotes. The inputs it is known to
+// misread are recorded in tests/bypass.jsonl.
 package shell
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"unicode"
 )
 
-// maxDepth bounds the recursion into nested command lines.
+// maxDepth is how many levels of nested command lines are followed. A line
+// nested deeper than this is not analyzed at all: Commands reports ErrTooDeep
+// and the caller must deny the action.
 const maxDepth = 8
+
+// ErrTooDeep means the line nests more command lines than Commands follows.
+var ErrTooDeep = errors.New("la línea anida demasiados comandos para analizarla")
 
 type kind int
 
@@ -96,23 +104,36 @@ func (c Command) Program() (name string, args []string) {
 	return BaseName(c.Words[i]), c.Words[i+1:]
 }
 
-// Commands returns every simple command the line would run: the ones inside
-// $(...) and backticks, the ones of the line itself, and the ones passed to a
-// shell with -c or to eval.
-func Commands(line string) []Command {
+// Commands returns the simple commands the line would run: the ones inside
+// unquoted $(...) and backticks, the ones of the line itself, and the ones
+// passed to a shell with -c or to eval. It returns ErrTooDeep, and no
+// commands, when the line nests deeper than it follows.
+func Commands(line string) ([]Command, error) {
 	return commands(line, 0)
 }
 
-func commands(line string, depth int) []Command {
-	if line == "" || depth > maxDepth {
-		return nil
+func commands(line string, depth int) ([]Command, error) {
+	if line == "" {
+		return nil, nil
+	}
+	if depth > maxDepth {
+		return nil, ErrTooDeep
 	}
 
 	tokens := tokenize(line)
 	var found []Command
+	var failure error
+	descend := func(inner string) {
+		cmds, err := commands(inner, depth+1)
+		found = append(found, cmds...)
+		if err != nil {
+			failure = err
+		}
+	}
+
 	for _, t := range tokens {
 		if t.kind == substitution {
-			found = append(found, commands(t.value, depth+1)...)
+			descend(t.value)
 		}
 	}
 
@@ -120,7 +141,9 @@ func commands(line string, depth int) []Command {
 	flush := func() {
 		if len(current.Words) > 0 || len(current.Redirs) > 0 {
 			found = append(found, current)
-			found = append(found, nested(current, depth)...)
+			for _, inner := range nested(current) {
+				descend(inner)
+			}
 		}
 		current = Command{}
 	}
@@ -141,25 +164,29 @@ func commands(line string, depth int) []Command {
 		}
 	}
 	flush()
-	return found
+	if failure != nil {
+		return nil, failure
+	}
+	return found, nil
 }
 
-// nested returns the commands a simple command hands to another interpreter.
-func nested(c Command, depth int) []Command {
+// nested returns the command lines a simple command hands to another
+// interpreter: the argument of a shell's -c, and the arguments of eval.
+func nested(c Command) []string {
 	name, args := c.Program()
 
-	var found []Command
+	var lines []string
 	if shells[name] {
 		for i := 0; i+1 < len(args); i++ {
 			if args[i] == "-c" {
-				found = append(found, commands(args[i+1], depth+1)...)
+				lines = append(lines, args[i+1])
 			}
 		}
 	}
 	if name == "eval" {
-		found = append(found, commands(strings.Join(args, " "), depth+1)...)
+		lines = append(lines, strings.Join(args, " "))
 	}
-	return found
+	return lines
 }
 
 func tokenize(line string) []token {

@@ -33,28 +33,19 @@ func PnpmOnly(a Action) Verdict {
 		return denyLock
 	}
 
-	for _, cmd := range shell.Commands(a.Command) {
-		for _, r := range cmd.Redirs {
-			if r.Writes() && isPackageLock(r.Target) {
-				return denyLock
-			}
+	cmds, err := shell.Commands(a.Command)
+	if err != nil {
+		return FailClosed("pnpm-only", err.Error())
+	}
+	for _, cmd := range cmds {
+		if redirectsTo(cmd, isPackageLock) || writesTo(cmd, lockWriters, isPackageLock) {
+			return denyLock
 		}
-
-		name, args := cmd.Program()
-		if name == "npm" || name == "npx" {
+		if name, _ := cmd.Program(); name == "npm" || name == "npx" {
 			return deny(
 				"Bloqueado: npm y npx están prohibidos por seguridad de cadena de suministro. Usa pnpm o pnpm dlx.",
 				"Política Node/React: no invoques npm ni npx (tampoco por ruta, encadenados, subshells ni bash -c). Instala con pnpm install, ejecuta scripts con pnpm run y binarios puntuales con pnpm dlx o pnpm exec.",
 			)
-		}
-
-		if !lockWriters[name] {
-			continue
-		}
-		// sed and perl only write when asked to edit in place.
-		writes := (name != "sed" && name != "perl") || editsInPlace(cmd.Words)
-		if writes && anyOf(args, isPackageLock) {
-			return denyLock
 		}
 	}
 	return allow()

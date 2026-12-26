@@ -17,7 +17,7 @@ import (
 )
 
 // exitDenied is the exit code when no adapter can phrase the denial.
-const exitDenied = 2
+const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness>"
 

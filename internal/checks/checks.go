@@ -8,6 +8,8 @@ package checks
 import (
 	"fmt"
 	"strings"
+
+	"github.com/HeribertoSanchez93/agent-harness/internal/shell"
 )
 
 // Action is what the agent is about to do, in harness-neutral form.
@@ -73,9 +75,36 @@ func anyOf(values []string, match func(string) bool) bool {
 	return false
 }
 
-// editsInPlace reports whether sed or perl was asked to rewrite its files.
-func editsInPlace(args []string) bool {
-	return anyOf(args, func(arg string) bool {
-		return strings.HasPrefix(arg, "-i") || strings.HasPrefix(arg, "-pi")
-	})
+// writesTo reports whether the command runs one of the given file-writing
+// programs on a file that isProtected accepts.
+//
+// sed and perl only write when asked to edit in place. The -i flag is looked
+// for in every word of the command, including those of a prefix such as
+// `env -i`: reading too much as a write denies a harmless command, while
+// reading too little would let a write through.
+func writesTo(cmd shell.Command, writers map[string]bool, isProtected func(string) bool) bool {
+	name, args := cmd.Program()
+	if !writers[name] {
+		return false
+	}
+	if name == "sed" || name == "perl" {
+		inPlace := anyOf(cmd.Words, func(word string) bool {
+			return strings.HasPrefix(word, "-i") || strings.HasPrefix(word, "-pi")
+		})
+		if !inPlace {
+			return false
+		}
+	}
+	return anyOf(args, isProtected)
+}
+
+// redirectsTo reports whether the command redirects its output to a file that
+// isProtected accepts.
+func redirectsTo(cmd shell.Command, isProtected func(string) bool) bool {
+	for _, r := range cmd.Redirs {
+		if r.Writes() && isProtected(r.Target) {
+			return true
+		}
+	}
+	return false
 }

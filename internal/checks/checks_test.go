@@ -80,6 +80,43 @@ func TestChecksSeeEveryPath(t *testing.T) {
 	}
 }
 
+func TestDeeplyNestedCommandIsDenied(t *testing.T) {
+	line := "npm install"
+	for i := 0; i < 9; i++ {
+		line = "echo $(" + line + ")"
+	}
+	for name, check := range map[string]Check{"pnpm-only": PnpmOnly, "lint-config": LintConfig} {
+		if v := check(Action{Command: line}); !v.Deny {
+			t.Errorf("%s allowed a command nested too deep to analyze", name)
+		}
+	}
+}
+
+func TestInPlaceEditOfProtectedFileIsDenied(t *testing.T) {
+	tests := []struct {
+		name    string
+		check   Check
+		command string
+		deny    bool
+	}{
+		{"sed in place on the lockfile", PnpmOnly, "sed -i s/a/b/ package-lock.json", true},
+		{"sed read only on the lockfile", PnpmOnly, "sed -n p package-lock.json", false},
+		{"perl in place on the lint config", LintConfig, "perl -pi -e s/a/b/ eslint.config.js", true},
+		{"sed read only on the lint config", LintConfig, "sed -n p eslint.config.js", false},
+		// Same rule in both checks: a prefix's -i counts as in-place editing.
+		{"prefix flag on the lockfile", PnpmOnly, "env -i sed -n p package-lock.json", true},
+		{"prefix flag on the lint config", LintConfig, "env -i sed -n p eslint.config.js", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if v := tt.check(Action{Command: tt.command}); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
 func TestShellBypassTreatsUnusualWhitespaceAsWhitespace(t *testing.T) {
 	for _, command := range []string{
 		"echo hi\u00a0>\u00a0src/a.ts",

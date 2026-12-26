@@ -9,3 +9,9 @@
 {"id":"leak/bunx","check":"block-npm","input":{"command":"bunx create-vite"},"expect":"deny","leak":"bunx runs remote packages like npx"}
 {"id":"leak/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","leak":"only package-lock.json is treated as a foreign lockfile"}
 {"id":"leak/npm-windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","leak":"unquoted Windows path to npm is read with shell escapes and no longer looks like npm"}
+{"id":"leak/substitution-in-double-quotes","check":"block-npm","input":{"tool_input":{"command":"echo \"$(npm install)\""}},"expect":"deny","leak":"a command substitution inside double quotes is not analyzed"}
+{"id":"leak/hash-after-quote-hides-command","check":"block-npm","input":{"tool_input":{"command":"echo \"\"#; npm install"}},"expect":"deny","leak":"a # right after a closing quote is read as a comment and hides the rest of the line"}
+{"id":"leak/prefix-flag-with-value","check":"block-npm","input":{"tool_input":{"command":"sudo -u root npm install"}},"expect":"deny","leak":"the value of a prefix flag (sudo -u root) is taken as the program"}
+{"id":"leak/shell-combined-c-flag","check":"block-npm","input":{"tool_input":{"command":"bash -lc \"npm install\""}},"expect":"deny","leak":"a shell's -c combined with other flags (-lc) is not followed"}
+{"id":"leak/quotes-inside-program-name","check":"block-npm","input":{"tool_input":{"command":"n\"\"pm install"}},"expect":"deny","leak":"quotes inside a word split it, so n\"\"pm is not read as npm"}
+{"id":"leak/runner-outside-prefix-list","check":"block-npm","input":{"tool_input":{"command":"timeout 5 npm install"}},"expect":"deny","leak":"programs that run another program (timeout, xargs) are not followed"}
