@@ -1,0 +1,81 @@
+// Package checks holds the decision logic of the harness, once.
+//
+// A check receives an Action that is already normalized, so it knows nothing
+// about the AI harness that produced it. Adapters translate each harness's
+// input into an Action and each Verdict back into that harness's format.
+package checks
+
+import (
+	"fmt"
+	"strings"
+)
+
+// Action is what the agent is about to do, in harness-neutral form.
+type Action struct {
+	Paths   []string // every file the tool names
+	Content string   // the text being written
+	Command string   // the shell command line
+}
+
+// Verdict is the answer of a check. The zero value allows the action.
+type Verdict struct {
+	Deny         bool
+	UserMessage  string // shown to the person
+	AgentMessage string // shown to the agent, with what to do instead
+}
+
+func allow() Verdict { return Verdict{} }
+
+func deny(userMessage, agentMessage string) Verdict {
+	return Verdict{Deny: true, UserMessage: userMessage, AgentMessage: agentMessage}
+}
+
+// FailClosed is the verdict for an action that could not be evaluated.
+func FailClosed(check, reason string) Verdict {
+	return deny(
+		fmt.Sprintf("Bloqueado por agent-harness (fail-closed): %s.", reason),
+		fmt.Sprintf("Check %s: %s. No se aplicó el cambio por seguridad.", check, reason),
+	)
+}
+
+// Check decides whether an action is allowed.
+type Check func(Action) Verdict
+
+var registry = map[string]Check{
+	"use-effect":   UseEffect,
+	"pnpm-only":    PnpmOnly,
+	"lint-config":  LintConfig,
+	"shell-bypass": ShellBypass,
+}
+
+// Lookup returns the check registered under name.
+func Lookup(name string) (Check, bool) {
+	check, ok := registry[name]
+	return check, ok
+}
+
+// slashed returns a path or command line with forward slashes only.
+func slashed(s string) string {
+	return strings.ReplaceAll(s, `\`, "/")
+}
+
+// unquoted removes the quote characters a path may carry inside a command.
+func unquoted(s string) string {
+	return strings.NewReplacer(`'`, "", `"`, "").Replace(s)
+}
+
+func anyOf(values []string, match func(string) bool) bool {
+	for _, v := range values {
+		if match(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// editsInPlace reports whether sed or perl was asked to rewrite its files.
+func editsInPlace(args []string) bool {
+	return anyOf(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "-i") || strings.HasPrefix(arg, "-pi")
+	})
+}
