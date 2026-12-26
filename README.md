@@ -369,7 +369,7 @@ Cuando el binario esté en la rama principal bastará con `go install github.com
 
 | Qué instala | Dónde |
 |-------------|-------|
-| Las reglas (base + cada stack) | `AGENTS.md`, que leen Cursor, Grok Build y Codex |
+| Las reglas (base + cada stack) | Un bloque marcado dentro de `AGENTS.md`, que leen Cursor, Grok Build y Codex |
 | Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
 | Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
 | Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
@@ -387,7 +387,28 @@ Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una
 | `--deploy vps` | Añade a `AGENTS.md` el perfil de despliegue (`vercel` o `vps`). Sin la opción las reglas no nombran proveedor |
 | `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
 
-Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, o existe pero está vacío, el comando se detiene sin escribir nada. Cada archivo se escribe entero con otro nombre y luego se renombra: una escritura que falla deja el archivo que había. Un destino que un enlace simbólico saca del proyecto se rechaza; un enlace que queda dentro del proyecto se respeta y se escribe en el archivo al que apunta. Esa comprobación ocurre archivo por archivo, así que un enlace encontrado a mitad de la instalación la deja a medias. Un archivo que ya existía conserva sus permisos, salvo los que son del arnés (`.githooks/`, el flujo de CI y el script de lint), y uno de solo lectura no se reemplaza: el comando se detiene. Un archivo con otros enlaces duros se escribe en su sitio, para que todos sus nombres reciban el texto nuevo; es el único caso en que la escritura no es atómica. `AGENTS.md`, `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
+Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, o existe pero está vacío, el comando se detiene sin escribir nada. Cada archivo se escribe entero con otro nombre y luego se renombra: una escritura que falla deja el archivo que había. Un destino que un enlace simbólico saca del proyecto se rechaza; un enlace que queda dentro del proyecto se respeta y se escribe en el archivo al que apunta. Esa comprobación ocurre archivo por archivo, así que un enlace encontrado a mitad de la instalación la deja a medias. Un archivo que ya existía conserva sus permisos, salvo los que son del arnés (`.githooks/`, el flujo de CI y el script de lint), y uno de solo lectura no se reemplaza: el comando se detiene. Un archivo con otros enlaces duros se escribe en su sitio, para que todos sus nombres reciban el texto nuevo; es el único caso en que la escritura no es atómica. `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
+
+`AGENTS.md` se fusiona, no se reemplaza. Las reglas del arnés van entre dos marcas, cada una en su propia línea:
+
+```markdown
+<!-- agent-harness:start (harness apply rewrites this block; write your own rules outside it) -->
+...reglas del arnés...
+<!-- agent-harness:end -->
+```
+
+| Qué encuentra el comando | Qué hace |
+|--------------------------|----------|
+| No hay `AGENTS.md`, o solo tiene espacios | Escribe el bloque |
+| Hay `AGENTS.md` con el bloque | Reescribe solo el bloque; el texto de antes y de después queda byte por byte |
+| Hay `AGENTS.md` con texto y sin bloque | Conserva ese texto y añade el bloque debajo; lo avisa en la salida |
+| Las marcas no forman un bloque (falta una, sobran, o el final va antes del inicio) | Se detiene sin escribir nada |
+| Un bloque de código (` ``` ` o `~~~`) que nunca se cierra | Se detiene sin escribir nada |
+| El archivo no es UTF-8 (por ejemplo UTF-16, como lo guarda `>` en PowerShell 5) | Se detiene sin escribir nada |
+
+Las reglas propias del proyecto se escriben fuera del bloque: lo que esté dentro se pierde en la siguiente instalación. Una marca solo cuenta si ocupa la línea entera, sin sangría; mencionada dentro de una frase o mostrada dentro de un bloque de código es texto. Los espacios al final de la línea y una marca BOM al inicio del archivo no estorban. El bloque se escribe con finales de línea LF aunque el resto del archivo use CRLF.
+
+Un `AGENTS.md` instalado por una versión anterior del arnés no tiene marcas, así que se trata como texto del proyecto: las reglas viejas quedan arriba y las nuevas debajo, duplicadas. El comando lo avisa y hay que borrar la copia vieja a mano, una vez.
 
 Límites conocidos:
 

@@ -101,6 +101,13 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		}
 	}
 
+	// The rules the project already has are read before the first write too:
+	// a block apply cannot find stops the installation with nothing written.
+	rules, kept, err := planRules(opts.Target, rules)
+	if err != nil {
+		return err
+	}
+
 	if err := os.MkdirAll(opts.Target, 0o755); err != nil {
 		return err
 	}
@@ -108,6 +115,10 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		return err
 	}
 	fmt.Fprintln(out, "  AGENTS.md")
+	if kept {
+		fmt.Fprintln(out, "    kept the text AGENTS.md already had and added the harness rules below it, in their block;")
+		fmt.Fprintln(out, "    if that text is an earlier copy of the harness rules, delete it: the rules are there twice")
+	}
 	if err := writeReviewRules(opts.Target, reviewRules); err != nil {
 		return err
 	}
