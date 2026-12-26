@@ -74,7 +74,7 @@ func DeployProfiles(files fs.FS) []string { return profileNames(files, "deploy")
 func planCursorModels(target string, profile []byte) (func() (bool, error), error) {
 	rule := append([]byte(cursorModelsHead), profile...)
 	return func() (bool, error) {
-		return true, writeFile(filepath.Join(target, filepath.FromSlash(cursorModelsFile)), rule)
+		return true, writeFile(target, filepath.Join(target, filepath.FromSlash(cursorModelsFile)), rule, 0o644, false)
 	}, nil
 }
 
@@ -108,7 +108,7 @@ func planClaudeModels(target string, profile []byte) (func() (bool, error), erro
 		if bytes.Equal(updated, existing) {
 			return true, nil
 		}
-		return true, os.WriteFile(memory, updated, 0o644)
+		return true, writeFile(target, memory, updated, 0o644, false)
 	}, nil
 }
 
