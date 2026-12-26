@@ -52,6 +52,9 @@ func editCorpus(t *testing.T) []File {
 			corpus = append(corpus, file)
 		}
 	}
+	if err := lines.Err(); err != nil {
+		t.Fatalf("reading the case table: %v", err)
+	}
 	if len(corpus) < 20 {
 		t.Fatalf("only %d edits found in the case table", len(corpus))
 	}
@@ -251,5 +254,42 @@ func TestEveryCheckJudgesFilesAndCommandApart(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A text with no path reaches every rule as a file with an empty path. No
+// rule may take the empty path for a protected or a product file.
+func TestATextWithNoPathIsAllowedByEveryCheck(t *testing.T) {
+	for name, rule := range registry {
+		for _, content := range []string{"", "useEffect(fn)", "npm install", "eslint.config.js", "package-lock.json"} {
+			for _, action := range []Action{Edit(content), {Files: []File{{Content: content}}}} {
+				if v := rule.Check(action, DefaultSettings()); v.Deny {
+					t.Errorf("%s denies %q written to no file: %s", name, content, v.UserMessage)
+				}
+			}
+		}
+	}
+}
+
+// When two files are denied for different reasons, the first one in the
+// action gives the reason.
+func TestTheFirstDeniedFileGivesTheReason(t *testing.T) {
+	effect := File{"src/App.tsx", "useEffect(fn)"}
+	zone := File{".cursor/hooks.json", "{}"}
+	alone := func(f File) string { return UseEffect(Action{Files: []File{f}}, DefaultSettings()).UserMessage }
+	if alone(effect) == alone(zone) || alone(effect) == "" {
+		t.Fatalf("the two files should be denied for different reasons: %q, %q", alone(effect), alone(zone))
+	}
+	for _, order := range [][]File{{effect, zone}, {zone, effect}} {
+		v := UseEffect(Action{Files: order}, DefaultSettings())
+		if !v.Deny || v.UserMessage != alone(order[0]) {
+			t.Errorf("%v: message = %q, want the one of %q", order, v.UserMessage, order[0].Path)
+		}
+	}
+}
+
+func TestLookupGivesNoCheckForAnUnknownName(t *testing.T) {
+	if check, ok := Lookup("no-such-check"); ok || check != nil {
+		t.Errorf("Lookup = %v, %v; want nil, false", check != nil, ok)
 	}
 }

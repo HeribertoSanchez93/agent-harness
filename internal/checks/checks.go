@@ -127,7 +127,10 @@ var (
 // Lookup returns the check registered under name.
 func Lookup(name string) (Check, bool) {
 	rule, ok := registry[name]
-	return rule.Check, ok
+	if !ok {
+		return nil, false
+	}
+	return rule.Check, true
 }
 
 // slashed returns a path or command line with forward slashes only.

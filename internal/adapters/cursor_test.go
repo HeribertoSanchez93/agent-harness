@@ -194,3 +194,19 @@ func TestDecodeGivesUnownedTextToEveryPath(t *testing.T) {
 		}
 	}
 }
+
+// A path the call names outside any entry is judged with every text of the
+// call, the entries' included: nothing says they are not written to it.
+func TestDecodeGivesThePathOfTheCallEveryText(t *testing.T) {
+	got, err := decode([]byte(`{"path":"src/App.tsx","edits":[{"path":"docs/e.md","new_string":"useEffect(fn)"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := checks.Action{Files: []checks.File{{Path: "src/App.tsx", Content: "useEffect(fn)"}, {Path: "docs/e.md", Content: "useEffect(fn)"}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("action = %+v, want %+v", got, want)
+	}
+	if v := checks.UseEffect(got, checks.DefaultSettings()); !v.Deny {
+		t.Error("the text of an entry did not reach the product file the call names")
+	}
+}

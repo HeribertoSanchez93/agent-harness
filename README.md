@@ -370,7 +370,7 @@ Cuando el binario esté en la rama principal bastará con `go install github.com
 
 Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
 
-El adaptador decide qué texto va con qué ruta. Si la herramienta lo dice (una entrada con su ruta y su texto, o un parche por archivo), cada archivo se juzga con el suyo. Un texto sin dueño declarado se da a todas las rutas de la llamada, que puede bloquear de más y nunca de menos.
+El adaptador decide qué texto va con qué ruta. Si la herramienta lo dice (una entrada con su ruta y su texto, o un parche por archivo), cada archivo se juzga con el suyo. Un texto sin dueño declarado se da a todas las rutas de la llamada, y una ruta que la llamada nombra fuera de toda entrada recibe todos los textos; las dos lecturas pueden bloquear de más y nunca de menos. Si dos archivos se deniegan por motivos distintos, el mensaje es el del primero.
 
 Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
 

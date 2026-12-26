@@ -72,7 +72,9 @@ func toolInput(data object) (object, error) {
 // A text belongs to a path when the tool says so: an entry of "edits" or
 // "files" that carries both a path and a text. Any other text has no stated
 // owner (the tool's own text, or the text of an entry that names no path) and
-// is given to every path, which can deny too much but never too little.
+// is given to every path. A path named by the call itself, outside any
+// entry, is given every text of the call: nothing says the entries are not
+// written to it. Both readings can deny too much but never too little.
 func files(tool object) []checks.File {
 	shared := textsOf(tool, contentKeys)
 	type entry struct{ paths, texts []string }
@@ -100,9 +102,13 @@ func files(tool object) []checks.File {
 	}
 
 	text := strings.Join(shared, "\n")
+	all := append([]string{}, shared...)
+	for _, e := range entries {
+		all = append(all, e.texts...)
+	}
 	var found []checks.File
 	for _, path := range stringsOf(tool, pathKeys) {
-		found = append(found, checks.File{Path: path, Content: text})
+		found = append(found, checks.File{Path: path, Content: strings.Join(all, "\n")})
 	}
 	for _, e := range entries {
 		own := strings.Join(append(append([]string{}, shared...), e.texts...), "\n")
