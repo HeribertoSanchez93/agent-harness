@@ -40,28 +40,28 @@ La sonda solo reconoce las acciones programadas para el experimento. La [referen
 
 - `harness check <regla> --from codex` devuelve 2 con motivo en stderr y stdout vacío al denegar. Devuelve 0 sin texto al permitir. Las pruebas del comando incluyen entrada vacía, JSON roto, regla desconocida y parche truncado.
 - El traductor recoge las rutas de origen y destino, el texto añadido y eliminado, y conserva los comandos de shell. Las ediciones de la tabla común usan el lector existente. Los parches sintéticos cubren múltiples archivos, rutas absolutas y de Windows, archivos de bloqueo y configuración de lint.
-- `go vet ./...` y `timeout 400 bash tests/run.sh` terminaron con código 0. Los tres adaptadores Go coinciden en los 186 casos y reproducen las 11 fugas conocidas de la tabla de regresión. La suite espera que esas fugas se reproduzcan; no son protecciones superadas.
+- `go vet ./...` y `timeout 400 bash tests/run.sh` terminaron con código 0. Los cuatro adaptadores Go (Cursor, Claude Code, Codex y Gemini) coinciden en los 186 casos y reproducen las 11 fugas conocidas de la tabla de regresión. La suite espera que esas fugas se reproduzcan; no son protecciones superadas.
 
-## Para revisión del núcleo: falso positivo en parches de varios archivos
+## Parches de varios archivos: falso positivo corregido
 
-**Pendiente del responsable del núcleo.** La regla `use-effect` rechaza un cambio seguro en código de producto cuando el mismo parche incluye un ejemplo de `useEffect` solo en documentación. No se modificó el núcleo en esta rama.
+Con el núcleo de `fix/per-file-content` (`3f127de`), el [adaptador de Codex](../../internal/adapters/codex.go) entrega un [`checks.File`](../../internal/checks/checks.go) por sección del parche. Cada ruta conserva solo las líneas añadidas y eliminadas de su sección. En un renombrado, origen y destino reciben ese mismo texto. Un borrado solo aporta la ruta.
 
-Para reproducirlo, enviar esta línea por stdin a `harness check use-effect --from codex`:
+Para repetir la prueba, enviar esta línea por stdin a `harness check use-effect --from codex`:
 
 ```json
 {"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Add File: src/App.tsx\n+render()\n*** Add File: docs/example.md\n+useEffect(fn)\n*** End Patch"}}
 ```
 
-| Contenido del parche | Salida observada | Salida esperada por archivo |
+| Parche sintético | Antes (`2526c03`) | Con contenido por archivo |
 |---|---|---|
 | Solo `src/App.tsx` con `render()` | 0 | 0 |
 | Solo `docs/example.md` con `useEffect(fn)` | 0 | 0 |
-| Ambos archivos en el mismo parche | 2 | 0 |
-| Solo `src/App.tsx` con `useEffect(fn)` | 2 | 2 |
+| Ambos, primero el código | 2 | 0 |
+| Ambos, primero la documentación | 2 | 0 |
+| Ambos y `src/Other.tsx` con `useEffect(fn)` | 2 | 2 |
+| Renombrar `docs/a.md` a `src/a.tsx` añadiendo `useEffect(fn)` | 2 | 2 |
 
-El [adaptador](../../internal/adapters/codex.go) reúne todas las rutas y concatena los cambios. [`checks.Action`](../../internal/checks/checks.go) expone `Paths` y un solo `Content`, por lo que [`UseEffect`](../../internal/checks/useeffect.go) no puede determinar a qué archivo pertenece el texto.
-
-**Propuesta para evaluar:** conservar la relación entre ruta y contenido por archivo, sin perder origen ni destino de los renombrados. Probar el caso mixto en ambos órdenes y verificar que una infracción real en código de producto siga bloqueando el parche completo.
+Se compararon los dos binarios con las mismas entradas. El código 0 dejó ambos canales vacíos; el 2 devolvió el motivo por stderr sin escribir en stdout. [TestCodexDecode](../../internal/adapters/codex_test.go) comprueba la lista exacta de archivos, su orden, el texto y el veredicto. Estas pruebas no requieren ejecutar el hook en Codex CLI.
 
 ## Riesgo pendiente
 

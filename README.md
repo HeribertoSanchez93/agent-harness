@@ -284,7 +284,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
 | [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
-| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build) y `claude-code` |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code` y `gemini` |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
 Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
@@ -302,6 +302,7 @@ La misma regla responde en el formato que cada arnés entiende. `--from` elige e
 |----------|-------|---------|----------|
 | `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
 | `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
+| `gemini` | Gemini CLI (`BeforeTool`) | Salida 2 y el motivo en stderr, que el agente recibe como error de la herramienta | Salida 0 sin ninguna respuesta |
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
@@ -328,7 +329,67 @@ Así se declara una regla en `.claude/settings.json` (todavía no lo instala `ap
 }
 ```
 
+En Gemini CLI la regla se declara en `.gemini/settings.json`, con los nombres de sus herramientas (`run_shell_command`, `write_file`, `replace`):
+
+```json
+{
+  "hooks": {
+    "BeforeTool": [
+      {
+        "matcher": "run_shell_command",
+        "hooks": [{ "name": "pnpm-only", "type": "command", "command": "harness check pnpm-only --from gemini" }]
+      }
+    ]
+  }
+}
+```
+
+El adaptador de Gemini CLI sigue su documentación y pasa la tabla de casos, pero **no se ha probado dentro de Gemini CLI**. Queda por comprobar en vivo que una salida 0 sin respuesta se toma como "sin decisión". Gemini CLI trata cualquier otro código de salida como un aviso y continúa, así que tiene el mismo límite que Claude Code si el binario no está instalado.
+
 `tests/cases.jsonl` y `tests/bypass.jsonl` se ejecutan contra los scripts bash y contra el binario con cada adaptador: una regla da el mismo veredicto en todos.
+
+### Instalar en un proyecto: `harness apply`
+
+Un solo comando deja el proyecto protegido en todos los arneses, sin elegir uno a mano:
+
+```bash
+git clone https://github.com/HeribertoSanchez93/agent-harness && cd agent-harness
+go install ./cmd/harness
+harness apply react node postgres ../mi-proyecto
+```
+
+Cuando el binario esté en la rama principal bastará con `go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest`; hoy esa orden todavía no funciona.
+
+| Qué instala | Dónde |
+|-------------|-------|
+| Las reglas (base + cada stack) | `AGENTS.md`, que leen Cursor, Grok Build y Codex |
+| Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
+| Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
+| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
+| Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
+
+Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
+
+El adaptador decide qué texto va con qué ruta. Si la herramienta lo dice (una entrada con su ruta y su texto, o un parche por archivo), cada archivo se juzga con el suyo. Un texto sin dueño declarado se da a todas las rutas de la llamada, y una ruta que la llamada nombra fuera de toda entrada recibe todos los textos; las dos lecturas pueden bloquear de más y nunca de menos. Si dos archivos se deniegan por motivos distintos, el mensaje es el del primero.
+
+Qué reglas activa cada stack está en `stacks/<stack>/checks.json`. Añadir una regla nueva es escribir el check en Go y nombrarlo ahí: `harness apply` la declara en todos los arneses.
+
+| Opción | Efecto |
+|--------|--------|
+| `--harness claude-code,gemini` | Instala solo esos arneses. Sin la opción se instalan todos |
+| `--force-eslint-config` | Reemplaza la configuración de ESLint del proyecto por la del stack |
+
+Lo que el proyecto ya tenía se conserva: sus propios hooks, permisos y ajustes siguen en el archivo, y ejecutar el comando dos veces no cambia nada. Si un archivo de configuración no es JSON válido, el comando se detiene sin escribir nada. `AGENTS.md`, `.githooks/`, el flujo de CI y `.cursor/hooks/post-edit-lint.sh` sí se sobrescriben, igual que con el script anterior. Si el proyecto ya usa otra carpeta de hooks de git (por ejemplo `.husky`), se respeta y el comando avisa.
+
+Límites conocidos:
+
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
+- Si una escritura falla a medias (un archivo de solo lectura, por ejemplo), lo ya escrito queda escrito; el comando termina con error y se puede volver a ejecutar.
+- Un archivo de configuración con comentarios o con marca BOM se rechaza en lugar de reescribirse.
+- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación.
+- Codex todavía no se instala: su adaptador está en desarrollo.
+- Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
+- `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.
 
 **Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 

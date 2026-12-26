@@ -104,11 +104,10 @@ func isHarnessPath(path string) bool {
 //
 // Each rule is checked twice: with the patterns inherited from the scripts,
 // which read the line as text, and on the commands the line actually runs.
-func ShellBypass(a Action, s Settings) Verdict {
-	if a.Command == "" {
-		return allow()
-	}
-	cmds, err := shell.Commands(a.Command)
+var shellBypass = Rule{Command: shellBypassCommand}
+
+func shellBypassCommand(command string, s Settings) Verdict {
+	cmds, err := shell.Commands(command)
 	if err != nil {
 		return FailClosed("shell-bypass", err.Error())
 	}
@@ -121,7 +120,7 @@ func ShellBypass(a Action, s Settings) Verdict {
 		return false
 	}
 
-	c := slashed(a.Command)
+	c := slashed(command)
 	productPath := pattern(`(^|[{S}/'"])` + s.productDirs() + `/`)
 	isProductPath := s.isProductPath()
 

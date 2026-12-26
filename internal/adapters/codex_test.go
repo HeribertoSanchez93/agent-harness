@@ -30,33 +30,86 @@ func codexInput(t *testing.T, tool, command string) []byte {
 }
 
 func TestCodexDecode(t *testing.T) {
+	const (
+		app   = "*** Add File: src/App.tsx\n+render()"
+		doc   = "*** Add File: docs/example.md\n+useEffect(fn)"
+		other = "*** Add File: src/Other.tsx\n+useEffect(fn)"
+	)
+	appFile := checks.File{Path: "src/App.tsx", Content: "render()"}
+	docFile := checks.File{Path: "docs/example.md", Content: "useEffect(fn)"}
 	tests := []struct {
-		name, patch       string
-		paths             []string
-		content, deniedBy string
+		name, patch string
+		files       []checks.File
+		rule        string
+		deny        bool
 	}{
-		{"product code", "*** Add File: src/App.tsx\n+useEffect(fn)", []string{"src/App.tsx"}, "useEffect(fn)", "use-effect"},
-		{"lockfile", "*** Add File: package-lock.json\n+{}", []string{"package-lock.json"}, "{}", "pnpm-only"},
-		{"config", "*** Update File: eslint.config.js\n@@\n-old\n+new", []string{"eslint.config.js"}, "old\nnew", "lint-config"},
-		{"rename into product", "*** Update File: draft.tsx\n*** Move to: src/App.tsx\n@@\n+useEffect(fn)", []string{"draft.tsx", "src/App.tsx"}, "useEffect(fn)", "use-effect"},
-		{"absolute path", "*** Update File: /repo/src/App.tsx\n@@ function App\n context\n-useEffect(fn)\n+safe()", []string{"/repo/src/App.tsx"}, "useEffect(fn)\nsafe()", "use-effect"},
-		{"windows", "*** Delete File: C:\\repo\\package-lock.json", []string{`C:\repo\package-lock.json`}, "", "pnpm-only"},
-		{"multiple files and hunks", "*** Add File: a b\n+first\n*** Delete File: b\n*** Update File: c\n@@\n-previous\n+next\n@@ public\n last\n+final\n*** End of File\n*** Delete File: eslint.config.js", []string{"a b", "b", "c", "eslint.config.js"}, "first\nprevious\nnext\nfinal", "lint-config"},
-		{"context is not an edit", "*** Update File: src/App.tsx\r\n@@\r\n useEffect(fn)\r\n+ok", []string{"src/App.tsx"}, "ok", ""},
+		{
+			"product code", "*** Add File: src/App.tsx\n+useEffect(fn)",
+			[]checks.File{{Path: "src/App.tsx", Content: "useEffect(fn)"}}, "use-effect", true,
+		},
+		{
+			"lockfile", "*** Add File: package-lock.json\n+{}",
+			[]checks.File{{Path: "package-lock.json", Content: "{}"}}, "pnpm-only", true,
+		},
+		{
+			"config", "*** Update File: eslint.config.js\n@@\n-old\n+new",
+			[]checks.File{{Path: "eslint.config.js", Content: "old\nnew"}}, "lint-config", true,
+		},
+		{
+			"rename into product", "*** Update File: docs/a.md\n*** Move to: src/a.tsx\n@@\n+useEffect(fn)",
+			[]checks.File{
+				{Path: "docs/a.md", Content: "useEffect(fn)"},
+				{Path: "src/a.tsx", Content: "useEffect(fn)"},
+			}, "use-effect", true,
+		},
+		{
+			"absolute path", "*** Update File: /repo/src/App.tsx\n@@ function App\n context\n-useEffect(fn)\n+safe()",
+			[]checks.File{{Path: "/repo/src/App.tsx", Content: "useEffect(fn)\nsafe()"}}, "use-effect", true,
+		},
+		{
+			"windows", "*** Delete File: C:\\repo\\package-lock.json",
+			[]checks.File{{Path: `C:\repo\package-lock.json`}}, "pnpm-only", true,
+		},
+		{
+			"multiple files and hunks", "*** Add File: a b\n+first\n*** Delete File: b\n*** Update File: c\n@@\n-previous\n+next\n@@ public\n last\n+final\n*** End of File\n*** Delete File: eslint.config.js",
+			[]checks.File{
+				{Path: "a b", Content: "first"},
+				{Path: "b"},
+				{Path: "c", Content: "previous\nnext\nfinal"},
+				{Path: "eslint.config.js"},
+			}, "lint-config", true,
+		},
+		{
+			"context is not an edit", "*** Update File: src/App.tsx\r\n@@\r\n useEffect(fn)\r\n+ok",
+			[]checks.File{{Path: "src/App.tsx", Content: "ok"}}, "use-effect", false,
+		},
+		{
+			"product then docs", app + "\n" + doc,
+			[]checks.File{appFile, docFile}, "use-effect", false,
+		},
+		{
+			"docs then product", doc + "\n" + app,
+			[]checks.File{docFile, appFile}, "use-effect", false,
+		},
+		{
+			"product violation after docs", app + "\n" + doc + "\n" + other,
+			[]checks.File{appFile, docFile, {Path: "src/Other.tsx", Content: "useEffect(fn)"}}, "use-effect", true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			input := codexInput(t, "apply_patch", "*** Begin Patch\n"+tt.patch+"\n*** End Patch\n")
 			got, err := codexAdapter(t).Decode(input)
-			want := checks.Action{Paths: tt.paths, Content: tt.content}
+			want := checks.Action{Files: tt.files}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("Decode = %#v, %v; want %#v", got, err, want)
 			}
-			if tt.deniedBy != "" {
-				check, ok := checks.Lookup(tt.deniedBy)
-				if !ok || !check(got, checks.DefaultSettings()).Deny {
-					t.Fatalf("expected denial by %s", tt.deniedBy)
-				}
+			check, ok := checks.Lookup(tt.rule)
+			if !ok {
+				t.Fatalf("unknown rule %q", tt.rule)
+			}
+			if deny := check(got, checks.DefaultSettings()).Deny; deny != tt.deny {
+				t.Errorf("%s: deny = %v, want %v", tt.rule, deny, tt.deny)
 			}
 		})
 	}
@@ -83,7 +136,7 @@ func TestCodexToolName(t *testing.T) {
 
 	t.Run("omitted", func(t *testing.T) {
 		got, err := codexAdapter(t).Decode([]byte(`{` + args + `}`))
-		want := checks.Action{Paths: []string{"src/App.tsx"}, Content: "render()"}
+		want := checks.Action{Files: []checks.File{{Path: "src/App.tsx", Content: "render()"}}}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("Decode = %#v, %v; want %#v", got, err, want)
 		}

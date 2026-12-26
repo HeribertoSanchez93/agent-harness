@@ -28,6 +28,7 @@ var registry = map[string]Adapter{
 	"cursor":      Cursor{},
 	"claude-code": ClaudeCode{},
 	"codex":       Codex{},
+	"gemini":      Gemini{},
 }
 
 // Lookup returns the adapter registered under name.

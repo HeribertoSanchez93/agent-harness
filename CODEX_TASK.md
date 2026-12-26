@@ -6,6 +6,47 @@
 
 **Este encargo reemplaza al anterior** (reunir evidencia). La evidencia sigue haciendo falta, pero ahora es el primer paso del adaptador y no un entregable aparte.
 
+## Respuesta a tu informe: el núcleo ya juzga archivo por archivo
+
+El falso bloqueo que reportaste en `evidence/codex/REPORT.md` estaba en el núcleo y quedó corregido en la rama `fix/per-file-content` (commits `efc4d9e` y el siguiente). Falta la mitad que es tuya: que el adaptador entregue el texto de cada archivo por separado.
+
+**Qué cambió en `internal/checks`**
+
+```go
+type Action struct {
+	Files   []File // cada archivo que la acción cambia, con su propio texto
+	Command string
+}
+
+type File struct {
+	Path    string
+	Content string
+}
+```
+
+- Ya no existen `Action.Paths` ni `Action.Content`. Las rutas se leen con `a.Paths()`.
+- `checks.Edit(texto, rutas...)` es para las herramientas que envían un solo texto para las rutas que nombran. **No lo uses para un parche.**
+- Una regla ya no recibe la acción: es un `checks.Rule` con una función que juzga un `File` y otra que juzga el comando. El núcleo recorre `Files`, así que una acción se deniega exactamente cuando alguno de sus archivos, por sí solo, se deniega. Para el adaptador eso no cambia nada: sigue devolviendo un `checks.Action`.
+
+**Qué tienes que cambiar en `internal/adapters/codex.go`**
+
+1. Traer el cambio: `git merge fix/per-file-content` (la rama es local; incluye también el adaptador de Gemini y `harness apply`). Habrá un conflicto pequeño en el registro de `adapters.go` y en la lista de ejecutores de `tests/conformance_test.go`; se resuelve conservando ambas líneas.
+2. En `decodePatch`, construir un `checks.File` por cada sección del parche, con las líneas añadidas y quitadas **de esa sección** como `Content`.
+3. Un renombrado (`*** Move to:`) son dos archivos: el origen y el destino, los dos con el texto de esa sección. Así una regla que mire el destino ve lo que se escribe en él.
+4. Un borrado es un `File` con la ruta y sin texto.
+5. Si usabas `len(a.Paths) == 0`, ahora es `len(a.Files) == 0`.
+
+**Pruebas que deben quedar en `codex_test.go`**
+
+| Parche | `use-effect` |
+|--------|--------------|
+| `src/App.tsx` con `render()` + `docs/example.md` con `useEffect(fn)` | permite |
+| Lo mismo, con las secciones en el otro orden | permite |
+| Lo anterior + `src/Other.tsx` con `useEffect(fn)` | deniega |
+| `docs/a.md` con `useEffect(fn)` renombrado a `src/a.tsx` | deniega |
+
+Además, comparar con `reflect.DeepEqual` que `Decode` devuelve exactamente los `Files` esperados, uno por sección.
+
 ## Ruta rápida
 
 1. Preparar la rama (sección "Rama de trabajo").

@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -87,6 +90,42 @@ func TestCheckAnswersInTheClaudeCodeFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := runHarness(t, tt.stdin, "check", tt.check, "--from", "claude-code")
+			if got.code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d\nstderr: %s", got.code, tt.wantCode, got.stderr)
+			}
+			if got.stdout != "" {
+				t.Errorf("stdout = %q, want nothing", got.stdout)
+			}
+			if denied := tt.wantCode == 2; denied != (strings.TrimSpace(got.stderr) != "") {
+				t.Errorf("stderr = %q; a denial needs a reason and an allowed action none", got.stderr)
+			}
+		})
+	}
+}
+
+// Gemini CLI blocks on exit code 2 and reads the reason from stderr. With exit
+// code 0 it parses stdout as JSON, so an allowed action answers nothing.
+func TestCheckAnswersInTheGeminiFormat(t *testing.T) {
+	tests := []struct {
+		name     string
+		check    string
+		stdin    string
+		wantCode int
+	}{
+		{"allowed command", "pnpm-only", `{"tool_name":"run_shell_command","tool_input":{"command":"pnpm install"}}`, 0},
+		{"denied command", "pnpm-only", `{"tool_name":"run_shell_command","tool_input":{"command":"npm install"}}`, 2},
+		{"denied write", "use-effect", `{"tool_name":"write_file","tool_input":{"file_path":"/repo/src/App.tsx","content":"useEffect(() => {})"}}`, 2},
+		{"denied replace", "lint-config", `{"tool_name":"replace","tool_input":{"file_path":"eslint.config.js","instruction":"relax a rule","old_string":"error","new_string":"off"}}`, 2},
+		{"allowed replace that only mentions the rule", "use-effect", `{"tool_name":"replace","tool_input":{"file_path":"src/App.tsx","instruction":"remove the useEffect","old_string":"a","new_string":"b"}}`, 0},
+		{"empty input", "pnpm-only", "", 2},
+		{"malformed input", "use-effect", "{broken", 2},
+		{"tool input that is not an object", "pnpm-only", `{"tool_input":"x"}`, 2},
+		{"unknown check", "no-such-check", `{"tool_input":{"command":"ls"}}`, 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runHarness(t, tt.stdin, "check", tt.check, "--from", "gemini")
 			if got.code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d\nstderr: %s", got.code, tt.wantCode, got.stderr)
 			}
@@ -209,5 +248,93 @@ func TestUnreadableInputIsDenied(t *testing.T) {
 	code := run([]string{"check", "pnpm-only", "--from", "cursor"}, failingReader{}, &stdout, &stderr)
 	if code != 0 || !strings.Contains(stdout.String(), `"permission":"deny"`) {
 		t.Errorf("code = %d, stdout = %q; want a Cursor denial", code, stdout.String())
+	}
+}
+
+func applyHarness(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	code = run(append([]string{"apply"}, args...), strings.NewReader(""), &out, &errs)
+	return code, out.String(), errs.String()
+}
+
+// The hooks apply declares are fed back to the command exactly as a harness
+// would run them: what gets installed is what blocks.
+func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
+	target := t.TempDir()
+	if code, _, stderr := applyHarness(t, "react", target); code != 0 {
+		t.Fatalf("apply exit code = %d: %s", code, stderr)
+	}
+
+	declared := regexp.MustCompile(`"(harness check [^"]+)"`)
+	for file, want := range map[string]int{".cursor/hooks.json": 6, ".claude/settings.json": 6, ".gemini/settings.json": 6} {
+		data, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		commands := declared.FindAllStringSubmatch(string(data), -1)
+		if len(commands) != want {
+			t.Fatalf("%s declares %d hooks, want %d", file, len(commands), want)
+		}
+		for _, command := range commands {
+			args := strings.Fields(command[1])[1:]
+			denied := runHarness(t, `{"tool_input":{"command":"npm install","file_path":"src/App.tsx","content":"useEffect(() => {})"}}`, args...)
+			allowed := runHarness(t, `{"tool_input":{"command":"pnpm install","file_path":"docs/notes.md","content":"hello"}}`, args...)
+			isCursor := strings.HasSuffix(command[1], "--from cursor")
+			if strings.Contains(command[1], "lint-config") || strings.Contains(command[1], "shell-bypass") {
+				denied = runHarness(t, `{"tool_input":{"command":"git commit --no-verify -m x && rm eslint.config.js","file_path":"eslint.config.js","content":"x"}}`, args...)
+			}
+			if isCursor && (denied.permission != "deny" || allowed.permission != "allow") {
+				t.Errorf("%s: denied=%q allowed=%q", command[1], denied.permission, allowed.permission)
+			}
+			if !isCursor && (denied.code != 2 || allowed.code != 0) {
+				t.Errorf("%s: denied exit=%d allowed exit=%d (%s)", command[1], denied.code, allowed.code, allowed.stderr)
+			}
+		}
+	}
+}
+
+func TestApplyNarrowsWithTheHarnessFlag(t *testing.T) {
+	for _, flag := range [][]string{{"--harness", "claude-code,gemini"}, {"--harness=claude-code, gemini"}} {
+		target := t.TempDir()
+		if code, _, stderr := applyHarness(t, append(flag, "node", target)...); code != 0 {
+			t.Fatalf("exit code = %d: %s", code, stderr)
+		}
+		if _, err := os.Stat(filepath.Join(target, ".cursor")); err == nil {
+			t.Errorf("%v: the Cursor files were written", flag)
+		}
+		for _, file := range []string{".claude/settings.json", ".gemini/settings.json"} {
+			if _, err := os.Stat(filepath.Join(target, filepath.FromSlash(file))); err != nil {
+				t.Errorf("%v: %s is missing", flag, file)
+			}
+		}
+	}
+}
+
+func TestApplyRejectsAnUnusableInvocation(t *testing.T) {
+	for name, args := range map[string][]string{
+		"nothing":            {},
+		"only a project":     {"project"},
+		"unknown flag":       {"--yolo", "react", "project"},
+		"flag without value": {"react", "project", "--harness"},
+		"empty harness list": {"--harness=,", "react", "project"},
+		"unknown harness":    {"--harness", "emacs", "react", "project"},
+		"unknown stack":      {"cobol", "project"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for i, arg := range args {
+				if arg == "project" {
+					args[i] = filepath.Join(dir, "project")
+				}
+			}
+			code, _, stderr := applyHarness(t, args...)
+			if code == 0 || !strings.Contains(stderr, "usage: harness apply") {
+				t.Errorf("exit code = %d, stderr = %q", code, stderr)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "project")); err == nil {
+				t.Error("the project directory was created")
+			}
+		})
 	}
 }

@@ -49,7 +49,7 @@ func (Codex) Decode(input []byte) (checks.Action, error) {
 		return checks.Action{Command: command}, nil
 	default:
 		a, err := decode(input)
-		if err == nil && len(a.Paths) == 0 && strings.TrimSpace(a.Command) == "" {
+		if err == nil && len(a.Files) == 0 && strings.TrimSpace(a.Command) == "" {
 			return checks.Action{}, errors.New("acción de Codex no reconocida")
 		}
 		return a, err
@@ -67,13 +67,13 @@ func decodePatch(command string) (checks.Action, error) {
 	}
 	lines = lines[1 : len(lines)-1]
 	var a checks.Action
-	var content []string
 	for len(lines) > 0 {
 		kind, path, ok := strings.Cut(lines[0], ": ")
 		if !ok || !validPatchPath(path) {
 			return checks.Action{}, errCodexPatch
 		}
-		a.Paths = append(a.Paths, path)
+		var content []string
+		var dst string
 		lines = lines[1:]
 		switch kind {
 		case "*** Delete File":
@@ -84,24 +84,28 @@ func decodePatch(command string) (checks.Action, error) {
 			}
 		case "*** Update File":
 			if len(lines) > 0 && strings.HasPrefix(lines[0], "*** Move to: ") {
-				dst := strings.TrimPrefix(lines[0], "*** Move to: ")
+				dst = strings.TrimPrefix(lines[0], "*** Move to: ")
 				if !validPatchPath(dst) {
 					return checks.Action{}, errCodexPatch
 				}
-				a.Paths = append(a.Paths, dst)
 				lines = lines[1:]
 			}
-			n, changes := patchChanges(lines)
+			var n int
+			n, content = patchChanges(lines)
 			if n == 0 {
 				return checks.Action{}, errCodexPatch
 			}
-			content = append(content, changes...)
 			lines = lines[n:]
 		default:
 			return checks.Action{}, errCodexPatch
 		}
+
+		text := strings.Join(content, "\n")
+		a.Files = append(a.Files, checks.File{Path: path, Content: text})
+		if dst != "" {
+			a.Files = append(a.Files, checks.File{Path: dst, Content: text})
+		}
 	}
-	a.Content = strings.Join(content, "\n")
 	return a, nil
 }
 
