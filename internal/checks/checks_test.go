@@ -32,11 +32,11 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 		check  Check
 		action Action
 	}{
-		{"use-effect", UseEffect, Action{Paths: []string{"src/App.tsx"}, Content: "useEffect(() => {})"}},
-		{"use-effect harness zone", UseEffect, Action{Paths: []string{".githooks/pre-commit"}}},
+		{"use-effect", UseEffect, Edit("useEffect(() => {})", "src/App.tsx")},
+		{"use-effect harness zone", UseEffect, Edit("", ".githooks/pre-commit")},
 		{"pnpm-only npm", PnpmOnly, Action{Command: "npm install"}},
-		{"pnpm-only lockfile", PnpmOnly, Action{Paths: []string{"package-lock.json"}}},
-		{"lint-config", LintConfig, Action{Paths: []string{"eslint.config.js"}}},
+		{"pnpm-only lockfile", PnpmOnly, Edit("", "package-lock.json")},
+		{"lint-config", LintConfig, Edit("", "eslint.config.js")},
 		{"shell-bypass", ShellBypass, Action{Command: "git commit --no-verify"}},
 	}
 
@@ -51,8 +51,8 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 }
 
 func TestEmptyActionIsAllowed(t *testing.T) {
-	for name, check := range registry {
-		if v := check(Action{}, DefaultSettings()); v.Deny {
+	for name, rule := range registry {
+		if v := rule.Check(Action{}, DefaultSettings()); v.Deny {
 			t.Errorf("%s denies an action with no path, content or command", name)
 		}
 	}
@@ -65,10 +65,10 @@ func TestChecksSeeEveryPath(t *testing.T) {
 		check  Check
 		action Action
 	}{
-		{"use-effect product file listed second", UseEffect, Action{Paths: []string{"README.md", "src/App.tsx"}, Content: "useEffect()"}},
-		{"use-effect harness zone listed second", UseEffect, Action{Paths: []string{"README.md", ".cursor/hooks.json"}}},
-		{"pnpm-only lockfile listed second", PnpmOnly, Action{Paths: []string{"package.json", "web/package-lock.json"}}},
-		{"lint-config listed second", LintConfig, Action{Paths: []string{"src/a.ts", ".eslintrc.yml"}}},
+		{"use-effect product file listed second", UseEffect, Edit("useEffect()", "README.md", "src/App.tsx")},
+		{"use-effect harness zone listed second", UseEffect, Edit("", "README.md", ".cursor/hooks.json")},
+		{"pnpm-only lockfile listed second", PnpmOnly, Edit("", "package.json", "web/package-lock.json")},
+		{"lint-config listed second", LintConfig, Edit("", "src/a.ts", ".eslintrc.yml")},
 	}
 
 	for _, tt := range tests {
@@ -267,7 +267,7 @@ func TestUseEffectFollowsTheProductDirs(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := UseEffect(Action{Paths: []string{tt.path}, Content: effect}, Settings{ProductDirs: tt.dirs})
+			v := UseEffect(Edit(effect, tt.path), Settings{ProductDirs: tt.dirs})
 			if v.Deny != tt.deny {
 				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
 			}
@@ -424,11 +424,11 @@ func TestShellBypassReadsEveryWayOfNamingTheTarget(t *testing.T) {
 
 func TestPnpmOnlyBlocksBothBunLockfiles(t *testing.T) {
 	for _, path := range []string{"bun.lock", "bun.lockb", "packages/web/bun.lock"} {
-		if v := PnpmOnly(Action{Paths: []string{path}}, DefaultSettings()); !v.Deny {
+		if v := PnpmOnly(Edit("", path), DefaultSettings()); !v.Deny {
 			t.Errorf("editing %s was allowed", path)
 		}
 	}
-	if v := PnpmOnly(Action{Paths: []string{"bun.lockfile.md"}}, DefaultSettings()); v.Deny {
+	if v := PnpmOnly(Edit("", "bun.lockfile.md"), DefaultSettings()); v.Deny {
 		t.Error("a file that only starts like a lockfile was denied")
 	}
 }

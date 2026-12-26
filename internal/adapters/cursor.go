@@ -17,7 +17,7 @@ type Cursor struct{}
 
 var (
 	pathKeys    = []string{"path", "file_path", "filePath", "target_file", "targetFile", "notebook_path"}
-	contentKeys = []string{"contents", "content", "new_string", "old_string", "instructions", "new_source"}
+	contentKeys = []string{"contents", "content", "new_string", "old_string", "instructions", "new_source", "code_edit"}
 	commandKeys = []string{"command", "shell_command", "cmd"}
 )
 
@@ -45,11 +45,8 @@ func decode(input []byte) (checks.Action, error) {
 		return checks.Action{}, err
 	}
 
-	action := checks.Action{
-		Paths:   paths(tool),
-		Content: strings.Join(contents(tool), "\n"),
-		Command: firstString(tool, commandKeys),
-	}
+	action := checks.Action{Files: files(tool)}
+	action.Command = firstString(tool, commandKeys)
 	if action.Command == "" {
 		action.Command, _ = data["command"].(string)
 	}
@@ -70,43 +67,66 @@ func toolInput(data object) (object, error) {
 	}
 }
 
-// paths collects every file path the tool names: its own, and the ones of
-// each entry in "edits" and "files".
-func paths(tool object) []string {
-	found := stringsOf(tool, pathKeys)
-	for _, key := range []string{"edits", "files"} {
-		entries, _ := tool[key].([]any)
-		for _, entry := range entries {
-			switch v := entry.(type) {
+// files pairs every path the tool names with the text written to it.
+//
+// A text belongs to a path when the tool says so: an entry of "edits" or
+// "files" that carries both a path and a text. Any other text has no stated
+// owner (the tool's own text, or the text of an entry that names no path) and
+// is given to every path. A path named by the call itself, outside any
+// entry, is given every text of the call: nothing says the entries are not
+// written to it. Both readings can deny too much but never too little.
+func files(tool object) []checks.File {
+	shared := textsOf(tool, contentKeys)
+	type entry struct{ paths, texts []string }
+	var entries []entry
+	for _, list := range []string{"edits", "files"} {
+		items, _ := tool[list].([]any)
+		for _, item := range items {
+			switch v := item.(type) {
 			case string:
-				if key == "files" && v != "" {
-					found = append(found, v)
+				if list == "files" && v != "" {
+					entries = append(entries, entry{paths: []string{v}})
 				}
 			case object:
-				found = append(found, stringsOf(v, pathKeys)...)
-			}
-		}
-	}
-	return found
-}
-
-// contents collects every piece of text the tool writes or replaces.
-func contents(tool object) []string {
-	var found []string
-	for _, key := range contentKeys {
-		if text, ok := tool[key].(string); ok {
-			found = append(found, text)
-		}
-	}
-	for _, edit := range objectsOf(tool, "edits") {
-		for _, key := range []string{"new_string", "old_string"} {
-			if text, ok := edit[key].(string); ok {
-				found = append(found, text)
+				e := entry{stringsOf(v, pathKeys), textsOf(v, contentKeys)}
+				if len(e.paths) == 0 {
+					shared = append(shared, e.texts...)
+					continue
+				}
+				entries = append(entries, e)
 			}
 		}
 	}
 	for _, command := range objectsOf(tool, "commands") {
-		if text, ok := command["new_string"].(string); ok {
+		shared = append(shared, textsOf(command, []string{"new_string"})...)
+	}
+
+	text := strings.Join(shared, "\n")
+	all := append([]string{}, shared...)
+	for _, e := range entries {
+		all = append(all, e.texts...)
+	}
+	var found []checks.File
+	for _, path := range stringsOf(tool, pathKeys) {
+		found = append(found, checks.File{Path: path, Content: strings.Join(all, "\n")})
+	}
+	for _, e := range entries {
+		own := strings.Join(append(append([]string{}, shared...), e.texts...), "\n")
+		for _, path := range e.paths {
+			found = append(found, checks.File{Path: path, Content: own})
+		}
+	}
+	if len(found) == 0 && text != "" {
+		found = append(found, checks.File{Content: text})
+	}
+	return found
+}
+
+// textsOf returns the texts found under keys, empty ones included.
+func textsOf(o object, keys []string) []string {
+	var found []string
+	for _, key := range keys {
+		if text, ok := o[key].(string); ok {
 			found = append(found, text)
 		}
 	}

@@ -31,17 +31,24 @@ func isLintConfig(path string) bool {
 
 // LintConfig blocks creating, editing, overwriting or deleting the ESLint
 // configuration, so a check cannot be made to pass by weakening the linter.
-func LintConfig(a Action, _ Settings) Verdict {
-	denyEdit := deny(
-		"Bloqueado: no se puede crear, editar, sobrescribir ni borrar la configuración de ESLint (eslint.config.* / .eslintrc*).",
-		"Política React/Node: la config del linter es zona protegida. No debilites, desactives ni pises eslint.config.js|mjs|cjs|ts ni .eslintrc* para hacer pasar un check. Pide aprobación explícita del equipo si hace falta cambiar reglas.",
-	)
+var lintConfig = Rule{
+	File: func(f File, _ Settings) Verdict {
+		if isLintConfig(f.Path) {
+			return denyLintEdit
+		}
+		return allow()
+	},
+	Command: lintConfigCommand,
+}
 
-	if anyOf(a.Paths, isLintConfig) {
-		return denyEdit
-	}
+var denyLintEdit = deny(
+	"Bloqueado: no se puede crear, editar, sobrescribir ni borrar la configuración de ESLint (eslint.config.* / .eslintrc*).",
+	"Política React/Node: la config del linter es zona protegida. No debilites, desactives ni pises eslint.config.js|mjs|cjs|ts ni .eslintrc* para hacer pasar un check. Pide aprobación explícita del equipo si hace falta cambiar reglas.",
+)
 
-	cmds, err := shell.Commands(a.Command)
+func lintConfigCommand(command string, _ Settings) Verdict {
+	denyEdit := denyLintEdit
+	cmds, err := shell.Commands(command)
 	if err != nil {
 		return FailClosed("lint-config", err.Error())
 	}
