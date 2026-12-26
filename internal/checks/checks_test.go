@@ -42,7 +42,7 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 
 	for _, tt := range denied {
 		t.Run(tt.name, func(t *testing.T) {
-			v := tt.check(tt.action)
+			v := tt.check(tt.action, DefaultSettings())
 			if !v.Deny || v.UserMessage == "" || v.AgentMessage == "" {
 				t.Errorf("want a denial with both messages, got %+v", v)
 			}
@@ -52,7 +52,7 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 
 func TestEmptyActionIsAllowed(t *testing.T) {
 	for name, check := range registry {
-		if v := check(Action{}); v.Deny {
+		if v := check(Action{}, DefaultSettings()); v.Deny {
 			t.Errorf("%s denies an action with no path, content or command", name)
 		}
 	}
@@ -73,7 +73,7 @@ func TestChecksSeeEveryPath(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if v := tt.check(tt.action); !v.Deny {
+			if v := tt.check(tt.action, DefaultSettings()); !v.Deny {
 				t.Error("want deny")
 			}
 		})
@@ -86,7 +86,7 @@ func TestDeeplyNestedCommandIsDenied(t *testing.T) {
 		line = "echo $(" + line + ")"
 	}
 	for name, check := range map[string]Check{"pnpm-only": PnpmOnly, "lint-config": LintConfig} {
-		if v := check(Action{Command: line}); !v.Deny {
+		if v := check(Action{Command: line}, DefaultSettings()); !v.Deny {
 			t.Errorf("%s allowed a command nested too deep to analyze", name)
 		}
 	}
@@ -110,7 +110,7 @@ func TestInPlaceEditOfProtectedFileIsDenied(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if v := tt.check(Action{Command: tt.command}); v.Deny != tt.deny {
+			if v := tt.check(Action{Command: tt.command}, DefaultSettings()); v.Deny != tt.deny {
 				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
 			}
 		})
@@ -123,8 +123,170 @@ func TestShellBypassTreatsUnusualWhitespaceAsWhitespace(t *testing.T) {
 		"git\u2003config core.hooksPath /dev/null",
 		"sed\v-i s/a/b/ src/a.ts",
 	} {
-		if v := ShellBypass(Action{Command: command}); !v.Deny {
+		if v := ShellBypass(Action{Command: command}, DefaultSettings()); !v.Deny {
 			t.Errorf("command %q was allowed", command)
+		}
+	}
+}
+
+func TestPnpmOnlyBlocksEveryOtherPackageManager(t *testing.T) {
+	tests := []struct {
+		command string
+		deny    bool
+	}{
+		{"yarn add lodash", true},
+		{"yarnpkg install", true},
+		{"bun install", true},
+		{"bunx create-vite", true},
+		{"./node_modules/.bin/yarn.cmd add x", true},
+		{"corepack yarn install", true},
+		{"pnpm add lodash", false},
+		{"corepack pnpm install", false},
+		{"corepack enable", false},
+		{"echo yarn", false},
+		{"cat yarn.lock", false},
+		{"git add yarn.lock", false},
+		{"cp yarn.lock /tmp/yarn.lock", true},
+		{"touch bun.lockb", true},
+		{"echo x > npm-shrinkwrap.json", true},
+		{"echo x > docs/yarn.lock.md", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			if v := PnpmOnly(Action{Command: tt.command}, DefaultSettings()); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestShellBypassReadsGitOptions(t *testing.T) {
+	tests := []struct {
+		command string
+		deny    bool
+	}{
+		{"git commit -n", true},
+		{"git commit -nm x", true},
+		{"git commit -an -m x", true},
+		{"git -C repo commit -n -m x", true},
+		{"git -c user.name=x commit -n", true},
+		{"sudo git commit -n", true},
+		{"git commit --no-verif -m x", true},
+		{"git push --no-veri", true},
+		{`bash -c "git commit -n -m x"`, true},
+		{"git -c core.hookspath=/dev/null commit -m x", true},
+		{"git --config-env=core.hooksPath=X commit -m x", true},
+
+		{"git commit -m x", false},
+		{"git commit -am x", false},
+		{"git commit -mn", false},
+		{"git commit -m -n", false},
+		{"git commit --message -n", false},
+		{"git commit -F notes-n.txt", false},
+		{"git commit -S -m x", false},
+		{"git commit -m x -- -n", false},
+		{"git push -n", false},
+		{"git merge -n topic", false},
+		{"git log -n 5", false},
+		{"git -C commit log -n 5", false},
+		{"git config --get user.name", false},
+		{"echo core.hooksPath", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.command, func(t *testing.T) {
+			if v := ShellBypass(Action{Command: tt.command}, DefaultSettings()); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestShellBypassFollowsWritesIntoProtectedPaths(t *testing.T) {
+	withComponents := Settings{ProductDirs: []string{"src", "components"}}
+	tests := []struct {
+		name     string
+		command  string
+		settings Settings
+		deny     bool
+	}{
+		{"redirect without spaces", "printf x >src/A.tsx", DefaultSettings(), true},
+		{"append without spaces", "printf x>>app/page.tsx", DefaultSettings(), true},
+		{"redirect with a windows path", `printf x >src\A.tsx`, DefaultSettings(), true},
+		{"redirect inside a subshell", "(cd web && printf x >src/A.tsx)", DefaultSettings(), true},
+		{"redirect into a harness zone", "printf x >.githooks/pre-commit", DefaultSettings(), true},
+		{"cp onto a file", "cp /tmp/A.tsx src/A.tsx", DefaultSettings(), true},
+		{"cp into the directory", "cp /tmp/A.tsx src", DefaultSettings(), true},
+		{"cp with flags", "cp -f -- /tmp/A.tsx ./src/A.tsx", DefaultSettings(), true},
+		{"cp with a target directory", "cp -t app /tmp/A.tsx", DefaultSettings(), true},
+		{"cp with a long target directory", "cp --target-directory=app /tmp/A.tsx", DefaultSettings(), true},
+		{"mv behind sudo", "sudo mv /tmp/A.tsx src/A.tsx", DefaultSettings(), true},
+		{"install", "install -m 644 /tmp/A.tsx src/A.tsx", DefaultSettings(), true},
+		{"install into a harness zone", "install /tmp/hook .githooks/pre-commit", DefaultSettings(), true},
+		{"configured directory", "cp /tmp/A.tsx components/A.tsx", withComponents, true},
+		{"configured directory by redirection", "printf x >components/A.tsx", withComponents, true},
+
+		{"cp out of product code", "cp src/A.tsx /tmp/A.tsx", DefaultSettings(), false},
+		{"cp with one operand", "cp src/A.tsx", DefaultSettings(), false},
+		{"mv elsewhere", "mv notes.md docs/notes.md", DefaultSettings(), false},
+		{"redirect elsewhere", "pnpm test >out.log 2>&1", DefaultSettings(), false},
+		{"read by redirection", "wc -l <src/A.tsx", DefaultSettings(), false},
+		{"unconfigured directory", "cp /tmp/A.tsx components/A.tsx", DefaultSettings(), false},
+		{"directory replaced by the configured list", "cp /tmp/A.tsx app/A.tsx", withComponents, false},
+		{"a directory is not a name prefix", "cp /tmp/A.tsx src-old/A.tsx", DefaultSettings(), false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if v := ShellBypass(Action{Command: tt.command}, tt.settings); v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestUseEffectFollowsTheProductDirs(t *testing.T) {
+	effect := "useEffect(() => {})"
+	tests := []struct {
+		name string
+		path string
+		dirs []string
+		deny bool
+	}{
+		{"default", "src/A.tsx", []string{"src", "app"}, true},
+		{"nested project", "packages/web/app/page.tsx", []string{"src", "app"}, true},
+		{"configured", "components/A.tsx", []string{"components"}, true},
+		{"configured nested dir", "packages/web/lib/a.ts", []string{"packages/web/lib"}, true},
+		{"windows path", `components\A.tsx`, []string{"components"}, true},
+		{"outside", "components/A.tsx", []string{"src", "app"}, false},
+		{"not a script file", "src/notes.md", []string{"src"}, false},
+		{"name prefix", "srcs/A.tsx", []string{"src"}, false},
+		{"no product dirs", "src/A.tsx", nil, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			v := UseEffect(Action{Paths: []string{tt.path}, Content: effect}, Settings{ProductDirs: tt.dirs})
+			if v.Deny != tt.deny {
+				t.Errorf("deny = %v, want %v", v.Deny, tt.deny)
+			}
+		})
+	}
+}
+
+func TestParseProductDirs(t *testing.T) {
+	got, err := ParseProductDirs(` src , packages\web\app/ `)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "src,packages/web/app"; strings.Join(got, ",") != want {
+		t.Errorf("got %v, want %s", got, want)
+	}
+
+	for _, list := range []string{"", " ", "src,", ",src", ".", "..", "../src", "src/../app", "a b", "src|app", "(src)", "/"} {
+		if dirs, err := ParseProductDirs(list); err == nil {
+			t.Errorf("list %q was accepted as %v", list, dirs)
 		}
 	}
 }

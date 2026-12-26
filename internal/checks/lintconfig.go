@@ -31,7 +31,7 @@ func isLintConfig(path string) bool {
 
 // LintConfig blocks creating, editing, overwriting or deleting the ESLint
 // configuration, so a check cannot be made to pass by weakening the linter.
-func LintConfig(a Action) Verdict {
+func LintConfig(a Action, _ Settings) Verdict {
 	denyEdit := deny(
 		"Bloqueado: no se puede crear, editar, sobrescribir ni borrar la configuración de ESLint (eslint.config.* / .eslintrc*).",
 		"Política React/Node: la config del linter es zona protegida. No debilites, desactives ni pises eslint.config.js|mjs|cjs|ts ni .eslintrc* para hacer pasar un check. Pide aprobación explícita del equipo si hace falta cambiar reglas.",

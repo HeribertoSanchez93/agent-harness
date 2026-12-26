@@ -57,6 +57,24 @@
 {"id":"eslint-config/edit-product-file","check":"block-eslint-config-edit","input":{"tool_input":{"path":"src/App.tsx","new_string":"export function App() { return null }"}},"expect":"allow"}
 {"id":"eslint-config/read-config","check":"block-eslint-config-edit","input":{"command":"cat eslint.config.js"},"expect":"allow"}
 {"id":"eslint-config/pnpm-lint","check":"block-eslint-config-edit","input":{"command":"pnpm run lint"},"expect":"allow"}
+{"id":"shell-bypass/git-commit-short-no-verify","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -n -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-commit-grouped-short-flags","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -anm x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-inline-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"git -c core.hooksPath=/dev/null commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-env-hooks-path","check":"block-shell-bypass","input":{"tool_input":{"command":"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/redirect-without-spaces","check":"block-shell-bypass","input":{"tool_input":{"command":"printf \"useEffect\" >src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/append-without-spaces","check":"block-shell-bypass","input":{"tool_input":{"command":"printf x>>app/page.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/cp-into-product-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp -t src /tmp/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/mv-into-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"mv /tmp/A.tsx src/A.tsx"}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/configured-product-dir","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx components/A.tsx"}},"expect":"deny","legacy":"allow","productDirs":["src","app","components"]}
+{"id":"use-effect/configured-product-dir","check":"block-use-effect","input":{"tool_input":{"path":"components/A.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"deny","legacy":"allow","productDirs":["src","app","components"]}
+{"id":"npm/yarn-add","check":"block-npm","input":{"tool_input":{"command":"yarn add lodash"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/bun-add","check":"block-npm","input":{"tool_input":{"command":"bun add lodash"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/bunx","check":"block-npm","input":{"tool_input":{"command":"bunx create-vite"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/corepack-yarn","check":"block-npm","input":{"tool_input":{"command":"corepack yarn install"}},"expect":"deny","legacy":"allow"}
+{"id":"npm/write-yarn-lock","check":"block-npm","input":{"tool_input":{"path":"yarn.lock","contents":""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/write-bun-lock","check":"block-npm","input":{"tool_input":{"path":"packages/web/bun.lockb","contents":""}},"expect":"deny","legacy":"allow"}
+{"id":"npm/shell-write-yarn-lock","check":"block-npm","input":{"tool_input":{"command":"echo x > yarn.lock"}},"expect":"deny","legacy":"allow"}
 {"id":"npm/windows-backslash-path","check":"block-npm","input":{"tool_input":{"command":"C:\\tools\\npm.cmd install"}},"expect":"deny","legacy":"allow"}
 {"id":"npm/substitution-in-double-quotes","check":"block-npm","input":{"tool_input":{"command":"echo \"$(npm install)\""}},"expect":"deny","legacy":"allow"}
 {"id":"npm/hash-after-quote","check":"block-npm","input":{"tool_input":{"command":"echo \"\"#; npm install"}},"expect":"deny","legacy":"allow"}
@@ -68,6 +86,17 @@
 {"id":"npm/find-exec","check":"block-npm","input":{"tool_input":{"command":"find . -maxdepth 1 -exec npm install {} \\;"}},"expect":"deny","legacy":"allow"}
 {"id":"npm/cmd-slash-c","check":"block-npm","input":{"tool_input":{"command":"cmd /c npm install"}},"expect":"deny","legacy":"allow"}
 {"id":"npm/pwsh-command","check":"block-npm","input":{"tool_input":{"command":"pwsh -Command \"npm install\""}},"expect":"deny","legacy":"allow"}
+{"id":"shell-bypass/git-push-dry-run","check":"block-shell-bypass","input":{"tool_input":{"command":"git push -n"}},"expect":"allow"}
+{"id":"shell-bypass/git-log-count","check":"block-shell-bypass","input":{"tool_input":{"command":"git log -n 5"}},"expect":"allow"}
+{"id":"shell-bypass/git-commit-attached-message","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -mnote"}},"expect":"allow"}
+{"id":"shell-bypass/commit-message-starts-like-a-flag","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -m \"-n is the short form\""}},"expect":"allow"}
+{"id":"shell-bypass/git-commit-all-with-message","check":"block-shell-bypass","input":{"tool_input":{"command":"git commit -am \"x\""}},"expect":"allow"}
+{"id":"shell-bypass/cp-out-of-product-code","check":"block-shell-bypass","input":{"tool_input":{"command":"cp src/A.tsx /tmp/backup.tsx"}},"expect":"allow"}
+{"id":"shell-bypass/redirect-to-log","check":"block-shell-bypass","input":{"tool_input":{"command":"pnpm test >out.log 2>&1"}},"expect":"allow"}
+{"id":"shell-bypass/cp-outside-configured-dirs","check":"block-shell-bypass","input":{"tool_input":{"command":"cp /tmp/A.tsx components/A.tsx"}},"expect":"allow"}
+{"id":"use-effect/outside-product-dirs","check":"block-use-effect","input":{"tool_input":{"path":"components/A.tsx","new_string":"useEffect(() => {}, [])"}},"expect":"allow"}
 {"id":"npm/launcher-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"sudo -u deploy pnpm install"}},"expect":"allow"}
 {"id":"npm/timeout-with-pnpm","check":"block-npm","input":{"tool_input":{"command":"timeout 60 pnpm test"}},"expect":"allow"}
 {"id":"npm/find-exec-cat","check":"block-npm","input":{"tool_input":{"command":"find . -name \"*.ts\" -exec cat {} +"}},"expect":"allow"}
+{"id":"npm/read-yarn-lock","check":"block-npm","input":{"tool_input":{"command":"cat yarn.lock"}},"expect":"allow"}
+{"id":"npm/remove-foreign-lockfiles","check":"block-npm","input":{"tool_input":{"command":"rm yarn.lock bun.lockb"}},"expect":"allow"}

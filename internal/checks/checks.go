@@ -40,8 +40,9 @@ func FailClosed(check, reason string) Verdict {
 	)
 }
 
-// Check decides whether an action is allowed.
-type Check func(Action) Verdict
+// Check decides whether an action is allowed in a project with the given
+// settings.
+type Check func(Action, Settings) Verdict
 
 var registry = map[string]Check{
 	"use-effect":   UseEffect,

@@ -72,6 +72,36 @@ func TestFlagSpellingsAndPositions(t *testing.T) {
 	}
 }
 
+// The product directories are the ones the project names, and only those.
+func TestProductDirsFlag(t *testing.T) {
+	edit := func(path string) string {
+		return `{"tool_input":{"path":"` + path + `","content":"useEffect(() => {})"}}`
+	}
+	tests := []struct {
+		name string
+		path string
+		args []string
+		want string
+	}{
+		{"default dirs", "src/A.tsx", nil, "deny"},
+		{"outside the default dirs", "components/A.tsx", nil, "allow"},
+		{"configured dir", "components/A.tsx", []string{"--product-dirs", "src,components"}, "deny"},
+		{"equals spelling", "components/A.tsx", []string{"--product-dirs=components"}, "deny"},
+		{"the list replaces the default", "src/A.tsx", []string{"--product-dirs", "components"}, "allow"},
+		{"nested dir with spaces and slashes", "packages/web/src/A.tsx", []string{"--product-dirs", " packages/web/src/ , lib"}, "deny"},
+		{"a dir is not a name prefix", "components-old/A.tsx", []string{"--product-dirs", "components"}, "allow"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			args := append([]string{"check", "use-effect", "--from", "cursor"}, tt.args...)
+			if got := runHarness(t, edit(tt.path), args...); got.permission != tt.want {
+				t.Errorf("permission = %q, want %q", got.permission, tt.want)
+			}
+		})
+	}
+}
+
 // With no adapter to phrase the answer, the only safe signal is a failing
 // exit code and nothing on stdout.
 func TestUnusableInvocationIsDenied(t *testing.T) {
@@ -84,6 +114,11 @@ func TestUnusableInvocationIsDenied(t *testing.T) {
 		{"check", "pnpm-only", "extra", "--from", "cursor"},
 		{"check", "pnpm-only", "--from", "cursor", "--verbose"},
 		{"check", "pnpm-only", "--from", "no-such-harness"},
+		{"check", "use-effect", "--from", "cursor", "--product-dirs"},
+		{"check", "use-effect", "--from", "cursor", "--product-dirs", ""},
+		{"check", "use-effect", "--from", "cursor", "--product-dirs", "src,,app"},
+		{"check", "use-effect", "--from", "cursor", "--product-dirs", "../outside"},
+		{"check", "use-effect", "--from", "cursor", "--product-dirs=src|app"},
 	} {
 		got := runHarness(t, `{"tool_input":{"command":"pnpm install"}}`, args...)
 		if got.code != exitDenied {
