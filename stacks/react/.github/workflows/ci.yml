@@ -60,16 +60,6 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      # El token solo llega a este paso y al checkout de agent-harness.
-      - name: Comprobar el secreto AGENT_HARNESS_TOKEN
-        env:
-          AGENT_HARNESS_TOKEN: ${{ secrets.AGENT_HARNESS_TOKEN }}
-        run: |
-          if [ -z "$AGENT_HARNESS_TOKEN" ]; then
-            echo "::error::Falta el secreto AGENT_HARNESS_TOKEN (token de solo lectura de agent-harness). Sin él no se puede comprobar el informe del Reviewer."
-            exit 1
-          fi
-
       - name: Checkout del commit propuesto
         uses: actions/checkout@v4
         with:
@@ -78,13 +68,13 @@ jobs:
           path: project
           persist-credentials: false
 
+      # agent-harness es público: se clona sin secreto.
       - name: Checkout de agent-harness
         uses: actions/checkout@v4
         with:
           repository: HeribertoSanchez93/agent-harness
           # La variable AGENT_HARNESS_REF del proyecto fija una versión (tag o commit).
           ref: ${{ vars.AGENT_HARNESS_REF || 'main' }}
-          token: ${{ secrets.AGENT_HARNESS_TOKEN }}
           path: agent-harness
           persist-credentials: false
 
