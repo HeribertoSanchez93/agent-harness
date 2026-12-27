@@ -105,14 +105,14 @@ func TestApplyDeclaresEveryCheckOfTheStackInEveryHarness(t *testing.T) {
 	}
 	for harness, file := range files {
 		got := commands(t, append([]string{target}, file...)...)
-		// Three checks guard the shell and three guard the edits.
-		for _, check := range []string{"shell-bypass", "pnpm-only", "lint-config", "use-effect"} {
+		// Four checks guard the shell and four guard the edits.
+		for _, check := range []string{"shell-bypass", "pnpm-only", "pnpm-version", "lint-config", "use-effect"} {
 			if !contains(got, check+" "+harness) {
 				t.Errorf("%s: %s is not declared; got %v", harness, check, got)
 			}
 		}
-		if len(got) != 6 {
-			t.Errorf("%s declares %d hooks, want 6: %v", harness, len(got), got)
+		if len(got) != 8 {
+			t.Errorf("%s declares %d hooks, want 8: %v", harness, len(got), got)
 		}
 	}
 }
@@ -148,10 +148,10 @@ func TestApplyShapesEachHarnessConfiguration(t *testing.T) {
 		Hooks map[string][]struct{ Command, Matcher string } `json:"hooks"`
 	}
 	mustUnmarshal(t, read(t, target, ".cursor", "hooks.json"), &cursor)
-	if got := cursor.Hooks["beforeShellExecution"]; len(got) != 2 || got[0].Command != "harness check pnpm-only --from cursor" {
+	if got := cursor.Hooks["beforeShellExecution"]; len(got) != 3 || got[0].Command != "harness check pnpm-only --from cursor" {
 		t.Errorf("cursor beforeShellExecution = %+v", got)
 	}
-	if got := cursor.Hooks["preToolUse"]; len(got) != 2 || got[0].Matcher != "Write|Edit|StrReplace|MultiEdit" {
+	if got := cursor.Hooks["preToolUse"]; len(got) != 3 || got[0].Matcher != "Write|Edit|StrReplace|MultiEdit" {
 		t.Errorf("cursor preToolUse = %+v", got)
 	}
 
@@ -167,7 +167,7 @@ func TestApplyShapesEachHarnessConfiguration(t *testing.T) {
 	if len(groups) != 2 || groups[0].Matcher != "Bash|PowerShell|Monitor" || groups[1].Matcher != "Write|Edit|MultiEdit|NotebookEdit" {
 		t.Fatalf("claude PreToolUse = %+v", groups)
 	}
-	if h := groups[0].Hooks; len(h) != 2 || h[0].Type != "command" || h[0].Command != "harness check pnpm-only --from claude-code" {
+	if h := groups[0].Hooks; len(h) != 3 || h[0].Type != "command" || h[0].Command != "harness check pnpm-only --from claude-code" {
 		t.Errorf("claude shell hooks = %+v", h)
 	}
 
@@ -179,7 +179,7 @@ func TestApplyShapesEachHarnessConfiguration(t *testing.T) {
 	if len(groups) != 2 || groups[0].Matcher != "run_shell_command" || groups[1].Matcher != "write_file|replace" {
 		t.Fatalf("gemini BeforeTool = %+v", groups)
 	}
-	if h := groups[1].Hooks; len(h) != 2 || h[1].Name != "lint-config" || h[1].Type != "command" || h[1].Command != "harness check lint-config --from gemini" {
+	if h := groups[1].Hooks; len(h) != 3 || h[1].Name != "pnpm-version" || h[2].Name != "lint-config" || h[2].Type != "command" || h[2].Command != "harness check lint-config --from gemini" {
 		t.Errorf("gemini edit hooks = %+v", h)
 	}
 }
@@ -367,8 +367,8 @@ func TestCursorHooksFailClosed(t *testing.T) {
 			}
 		}
 	}
-	if checked != 6 {
-		t.Errorf("%d checks declared, want 6", checked)
+	if checked != 8 {
+		t.Errorf("%d checks declared, want 8", checked)
 	}
 }
 
@@ -431,8 +431,8 @@ func TestApplyExtendsHooksItDoesNotUnderstand(t *testing.T) {
 		write(t, odd, append([]string{target}, file...)...)
 
 		mustRun(t, target, Options{Stacks: []string{"node"}})
-		if got := commands(t, append([]string{target}, file...)...); len(got) != 4 {
-			t.Errorf("%s declares %d hooks, want 4: %v", file[0], len(got), got)
+		if got := commands(t, append([]string{target}, file...)...); len(got) != 6 {
+			t.Errorf("%s declares %d hooks, want 6: %v", file[0], len(got), got)
 		}
 	}
 }
@@ -592,5 +592,57 @@ console.log(JSON.stringify(out));
 	}
 	if !effects {
 		t.Errorf("the rule against effects is not on the product files: %s", stdout)
+	}
+}
+
+// The pnpm version is one for every project, so the Node and React stacks
+// both turn the check on, for commands and for edits.
+func TestTheNodeAndReactStacksPinThePnpmVersion(t *testing.T) {
+	for _, stack := range []string{"node", "react"} {
+		enabled, err := readStackChecks(repo, []string{stack})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !contains(enabled.Shell, "pnpm-version") || !contains(enabled.Edit, "pnpm-version") {
+			t.Errorf("stack %s: shell %v, edit %v", stack, enabled.Shell, enabled.Edit)
+		}
+	}
+}
+
+// The installed CI takes the pnpm version from package.json. With a version
+// of its own the setup action fails unless both match letter for letter.
+func TestTheInstalledCITakesThePnpmVersionFromTheProject(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+	ci := read(t, target, ".github", "workflows", "ci.yml")
+
+	setup := strings.Index(ci, "uses: pnpm/action-setup@")
+	if setup < 0 {
+		t.Fatal("the CI does not set pnpm up")
+	}
+	step := ci[setup:]
+	if next := strings.Index(step, "- name:"); next >= 0 {
+		step = step[:next]
+	}
+	if strings.Contains(step, "version:") {
+		t.Errorf("the pnpm setup step names a version of its own:\n%s", step)
+	}
+	if !strings.Contains(ci, "pnpm-version --check project") {
+		t.Error("the review job does not check the pnpm version of the project")
+	}
+}
+
+// The commit hook checks the whole package.json, which an agent hook cannot:
+// an edit shows it only the text that changes.
+func TestTheInstalledCommitHookChecksThePnpmVersion(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+	hook := read(t, target, ".githooks", "pre-commit")
+	check := strings.Index(hook, "harness pnpm-version --check")
+	if check < 0 {
+		t.Fatal("pre-commit does not check the pnpm version")
+	}
+	if lint := strings.Index(hook, "pnpm run lint"); lint < check {
+		t.Error("pre-commit runs pnpm before checking its version")
 	}
 }

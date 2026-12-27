@@ -272,7 +272,7 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 	}
 
 	declared := regexp.MustCompile(`"(harness check [^"]+)"`)
-	for file, want := range map[string]int{".cursor/hooks.json": 6, ".claude/settings.json": 6, ".gemini/settings.json": 6} {
+	for file, want := range map[string]int{".cursor/hooks.json": 8, ".claude/settings.json": 8, ".gemini/settings.json": 8} {
 		data, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
@@ -288,6 +288,9 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 			isCursor := strings.HasSuffix(command[1], "--from cursor")
 			if strings.Contains(command[1], "lint-config") || strings.Contains(command[1], "shell-bypass") {
 				denied = runHarness(t, `{"tool_input":{"command":"git commit --no-verify -m x && rm eslint.config.js","file_path":"eslint.config.js","content":"x"}}`, args...)
+			}
+			if strings.Contains(command[1], "pnpm-version") {
+				denied = runHarness(t, `{"tool_input":{"command":"corepack use pnpm@9.15.0","file_path":"package.json","content":"{\"packageManager\":\"pnpm@9.15.0\"}"}}`, args...)
 			}
 			if isCursor && (denied.permission != "deny" || allowed.permission != "allow") {
 				t.Errorf("%s: denied=%q allowed=%q", command[1], denied.permission, allowed.permission)

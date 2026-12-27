@@ -1,1 +1,1 @@
-{"shell":["pnpm-only","lint-config"],"edit":["pnpm-only","lint-config"]}
+{"shell":["pnpm-only","pnpm-version","lint-config"],"edit":["pnpm-only","pnpm-version","lint-config"]}

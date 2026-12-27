@@ -304,6 +304,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |-------|----------------------|------------|
 | `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness (`.cursor/`, `.codex/`, `.githooks/`, la configuración de ESLint, `.github/workflows/`) |
 | `pnpm-only` | `block-npm.sh` | `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`) |
+| `pnpm-version` | — (solo en Go) | Otra versión de pnpm que la del arnés: en `"packageManager"` de un `package.json`, y en comandos (`corepack use pnpm@…`, `pnpm dlx pnpm@…`, `pnpm self-update`) |
 | `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
 | `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
 
@@ -320,6 +321,36 @@ Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las 
 ./harness check use-effect --from cursor --product-dirs src,app,components
 ./harness check shell-bypass --from cursor --product-dirs src,app,components
 ```
+
+#### La versión de pnpm
+
+Todos los proyectos con el stack `node` o `react` usan la misma versión de pnpm. Está escrita en un solo sitio, la constante `PnpmVersion` de [`internal/checks/pnpmversion.go`](internal/checks/pnpmversion.go); para pasar a otra se cambia ahí y se reinstala `harness`.
+
+```bash
+harness pnpm-version                      # imprime la versión
+harness pnpm-version --check              # comprueba el package.json de la carpeta actual
+harness pnpm-version --check <proyecto>
+```
+
+| Dónde | Qué hace |
+|-------|----------|
+| Hook `pnpm-version` (agentes) | Bloquea escribir otro `"packageManager"` en un `package.json`, los comandos que eligen otra versión y apagar el cambio automático de versión (`manage-package-manager-versions`) |
+| `pre-commit` (stack `react`) | Ejecuta `harness pnpm-version --check`: rechaza el commit si `package.json` no fija esa versión o no fija ninguna |
+| Job `review` del CI (stack `react`) | La misma comprobación, sobre lo que llega al pull request |
+
+Con `"packageManager"` fijado, pnpm descarga y ejecuta esa versión aunque la instalada en la máquina sea otra, y el CI instala la misma porque `pnpm/action-setup` la lee de `package.json`.
+
+Límites:
+
+- Un hook de agente ve solo el texto que una edición cambia, no el archivo entero: que el campo exista lo comprueban `pre-commit` y el CI, no el hook.
+- Una edición parcial que nombra la versión anterior se bloquea, también cuando la corrige: se corrige con `pnpm pkg set packageManager=pnpm@<versión>` o reescribiendo el archivo entero.
+- El hook no ve un `package.json` escrito con `sed`, `node -e` o una redirección; eso lo detectan `pre-commit` y el CI.
+- `--check` termina en 0 en una carpeta sin `package.json`, solo mira el de la raíz, y lee el archivo de la carpeta de trabajo, no el preparado para el commit.
+- El job `review` del CI compila `harness` desde `main` (o `AGENT_HARNESS_REF`): el paso nuevo falla hasta que este cambio esté en esa rama. Un `harness` anterior en el PATH hace que `pre-commit` rechace todo commit.
+- `pre-commit` avisa y sigue si `harness` no está en el PATH.
+- El stack `node` no instala `pre-commit` ni CI: ahí solo actúa el hook de agente.
+- Al subir la versión, los proyectos ya instalados fallan en `pre-commit` y en el CI hasta que actualicen su `package.json`.
+- Un proyecto instalado antes de este cambio conserva su CI con `version: 10` hasta que se reinstale la plantilla.
 
 #### Un adaptador por arnés
 

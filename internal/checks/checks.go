@@ -112,16 +112,19 @@ func (r Rule) Check(a Action, s Settings) Verdict {
 var registry = map[string]Rule{
 	"use-effect":   useEffect,
 	"pnpm-only":    pnpmOnly,
+	"pnpm-version": pnpmVersion,
 	"lint-config":  lintConfig,
 	"shell-bypass": shellBypass,
 }
 
 // The checks, as functions over a whole action.
 var (
-	UseEffect   Check = useEffect.Check
-	PnpmOnly    Check = pnpmOnly.Check
-	LintConfig  Check = lintConfig.Check
-	ShellBypass Check = shellBypass.Check
+	UseEffect Check = useEffect.Check
+	PnpmOnly  Check = pnpmOnly.Check
+	// PnpmVersionCheck is the check; PnpmVersion is the version it pins.
+	PnpmVersionCheck Check = pnpmVersion.Check
+	LintConfig       Check = lintConfig.Check
+	ShellBypass      Check = shellBypass.Check
 )
 
 // Lookup returns the check registered under name.

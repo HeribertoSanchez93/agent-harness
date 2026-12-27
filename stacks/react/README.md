@@ -64,11 +64,13 @@ En `package.json` del proyecto:
 
 ```json
 {
-  "packageManager": "pnpm@10.33.4"
+  "packageManager": "pnpm@10.34.10"
 }
 ```
 
-**Regla Reviewer** (no hook): verificar `pnpm-lock.yaml`, `"packageManager": "pnpm@…"`, lista `onlyBuiltDependencies` revisada y `minimumReleaseAge` en proyectos nuevos o migrados.
+La versión es la misma en todos los proyectos y la fija agent-harness (`harness pnpm-version` la imprime). El hook `pnpm-version` bloquea otra versión; `pre-commit` y el job `review` del CI comprueban el `package.json` entero con `harness pnpm-version --check`. El CI no trae versión propia de pnpm: instala la de `packageManager`.
+
+**Regla Reviewer**: verificar `pnpm-lock.yaml`, lista `onlyBuiltDependencies` revisada y `minimumReleaseAge` en proyectos nuevos o migrados.
 
 ---
 

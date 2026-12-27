@@ -6,7 +6,7 @@ import (
 )
 
 func TestLookupKnowsEveryCheck(t *testing.T) {
-	for _, name := range []string{"use-effect", "pnpm-only", "lint-config", "shell-bypass"} {
+	for _, name := range []string{"use-effect", "pnpm-only", "pnpm-version", "lint-config", "shell-bypass"} {
 		if _, ok := Lookup(name); !ok {
 			t.Errorf("check %q is not registered", name)
 		}

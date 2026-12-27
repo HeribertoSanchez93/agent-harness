@@ -2,7 +2,7 @@
   { "id": "node/fail-closed-credentials", "rule": "Ninguna credencial por defecto o de demo; toda ruta autenticada o de administración falla cerrado si falta su secreto." },
   { "id": "node/rate-limiting", "rule": "Hay rate limiting en rutas públicas de escritura y en rutas autenticadas y de administración; el exceso responde 429." },
   { "id": "node/no-secrets-in-git", "rule": "Ningún secreto en el repositorio; .gitignore ignora .env y .env.* y solo permite .env.example con valores ficticios." },
-  { "id": "supply-chain/pnpm", "rule": "Existe pnpm-lock.yaml y ningún lockfile de otro gestor; package.json fija packageManager en pnpm; los lifecycle scripts están bloqueados o auditados; minimumReleaseAge está definido." },
+  { "id": "supply-chain/pnpm", "rule": "Existe pnpm-lock.yaml y ningún lockfile de otro gestor; package.json fija packageManager exactamente en la versión de pnpm del arnés (harness pnpm-version --check lo comprueba); los lifecycle scripts están bloqueados o auditados; minimumReleaseAge está definido." },
   { "id": "node/input-validation", "rule": "Toda ruta valida body, query y parámetros con un esquema explícito antes de la lógica; los errores de validación no filtran stack traces." },
   { "id": "node/secret-comparison", "rule": "Tokens, API keys y HMAC se comparan en tiempo constante, no con ===." },
   { "id": "node/outbound-timeouts", "rule": "Toda llamada saliente tiene timeout; los reintentos solo donde es idempotente, con tope." },
