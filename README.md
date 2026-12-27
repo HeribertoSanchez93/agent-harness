@@ -270,6 +270,26 @@ Para añadir un caso: una línea JSON con `id`, `check` (nombre del hook sin `.s
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta `bash tests/run.sh` en `push` y `pull_request` sobre **`develop` y `main`**, en Linux, macOS y Windows.
 
+### Pruebas que ejecutan ESLint
+
+[`tests/eslint_template_test.go`](tests/eslint_template_test.go) instala ESLint con pnpm en un proyecto temporal y analiza archivos reales con la plantilla del stack React. Necesitan pnpm y red, así que solo corren con la variable `HARNESS_ESLINT_E2E`:
+
+| Valor | Qué instala | Dónde se usa |
+|-------|-------------|--------------|
+| `1` | Las versiones fijadas en `pinnedVersions` (ESLint, TypeScript, `@babel/core`, `@babel/eslint-parser`) | El CI de cada `push` y `pull_request` |
+| `latest` | La versión más reciente que pnpm acepta de cada paquete: el stack espera 24 horas tras una publicación (`minimumReleaseAge`) | [`.github/workflows/eslint-latest.yml`](.github/workflows/eslint-latest.yml), cada lunes o a mano |
+| sin definir o vacía | Nada: las pruebas se saltan | Una ejecución local normal |
+| otro valor | Las pruebas fallan: no se elige un modo por un error al escribir | — |
+
+Con las versiones fijadas, una publicación nueva de esos cuatro paquetes no puede poner en rojo un pull request; las pruebas comprueban que la versión instalada es la fijada. La ejecución semanal con las últimas sirve de aviso: si falla, una versión nueva rompe la plantilla, o hay que subir las versiones fijadas. No es un check obligatorio. GitHub solo ejecuta los flujos programados desde la rama por defecto.
+
+Solo se fijan esos cuatro paquetes: sus dependencias se resuelven en cada instalación y una de ellas todavía puede cambiar el resultado. La instalación sigue necesitando el registro. Al subir una versión fijada, debe llevar más de 24 horas publicada, o pnpm la rechaza. GitHub puede desactivar un flujo programado tras 60 días sin actividad en el repositorio.
+
+```bash
+HARNESS_ESLINT_E2E=1 bash tests/run.sh        # versiones fijadas
+HARNESS_ESLINT_E2E=latest bash tests/run.sh   # últimas versiones
+```
+
 ### Checks en Go (`harness check`)
 
 La lógica de los cuatro hooks de permiso existe una sola vez, en Go, sin depender de Node ni de Python:
