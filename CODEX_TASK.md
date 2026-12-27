@@ -1,5 +1,7 @@
 # Encargo para Codex: adaptador `codex` del harness
 
+> **Estado (2026-12-26):** este encargo quedó cumplido y ampliado. El adaptador está en `develop` y `harness apply --harness codex` ya instala `.codex/hooks.json`, los roles en `.codex/agents/` y el modelo de cada rol; el límite "No instalar `.codex/hooks.json`" de más abajo ya no rige. Lo que sigue pendiente es la comprobación en vivo con el hook aprobado en `/hooks`: ver la sección Codex del [README](README.md#codex).
+
 **Qué se necesita:** que `harness check <regla> --from codex` lea lo que Codex CLI le envía a un hook y responda de la forma que Codex bloquea. Las reglas ya existen; solo falta el traductor para Codex.
 
 **Por qué lo haces tú:** cada agente construye y valida el adaptador de su propio arnés, porque es el único que puede ejecutarlo de verdad. El de Cursor y el de Claude Code ya están en `develop`. El de Gemini CLI se escribe en paralelo en otra rama.

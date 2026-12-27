@@ -330,6 +330,7 @@ La misma regla responde en el formato que cada arnés entiende. `--from` elige e
 | `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
 | `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
 | `gemini` | Gemini CLI (`BeforeTool`) | Salida 2 y el motivo en stderr, que el agente recibe como error de la herramienta | Salida 0 sin ninguna respuesta |
+| `codex` | Codex CLI (`PreToolUse`) | Salida 2 y el motivo en stderr | Salida 0 sin ninguna respuesta |
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
@@ -392,7 +393,7 @@ Cuando el binario esté en la rama principal bastará con `go install github.com
 | Las reglas (base + cada stack) | Un bloque marcado dentro de `AGENTS.md`, que leen Cursor, Grok Build y Codex |
 | Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
 | Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
-| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
+| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json`, `.codex/hooks.json` |
 | Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
 
 Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
@@ -434,11 +435,10 @@ La plantilla de ESLint del stack React analiza JavaScript y JSX. Para TypeScript
 
 Límites conocidos:
 
-- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code, Gemini CLI y Codex no tienen esa opción y siguen adelante sin bloquear.
 - Si una escritura falla a medias (un archivo de solo lectura, por ejemplo), lo ya escrito queda escrito; el comando termina con error y se puede volver a ejecutar.
 - Un archivo de configuración con comentarios o con marca BOM se rechaza en lugar de reescribirse.
-- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación.
-- Codex todavía no se instala: su adaptador está en desarrollo.
+- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación. Para Codex, ver [Codex](#codex).
 - Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
 - `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.
 
@@ -456,6 +456,7 @@ Las reglas que recibe todo proyecto no nombran proveedor. Un perfil dice cómo l
 |--------|---------|------------------------------|
 | Modelos de xAI | `profiles/models/xai.md` | `.cursor/rules/harness-models.mdc`, como regla que siempre aplica |
 | Modelos de Anthropic | `profiles/models/anthropic.md` | `CLAUDE.md`, entre dos marcas; el resto del archivo no se toca |
+| Modelos de OpenAI | `profiles/models/openai.md` | `model` y `model_reasoning_effort` en el archivo de cada rol de Codex (`.codex/agents/*.toml`); la tabla de niveles va en las instrucciones del orquestador |
 | Despliegue | `profiles/deploy/vercel.md`, `vps.md` | Al final de `AGENTS.md`, solo con `--deploy` |
 
 Cada arnés recibe únicamente los modelos de su proveedor, y `AGENTS.md` no nombra ninguno. Cambiar de modelo o de versión es editar un archivo de perfil y volver a ejecutar `harness apply`.
@@ -464,15 +465,44 @@ Límites conocidos:
 
 - La tabla de modelos es una guía: nada obliga al agente a seguirla.
 - El perfil va con el arnés, no con el modelo en uso. Si en Cursor se elige un modelo de otro proveedor, la tabla instalada no le corresponde.
-- Gemini CLI y Codex no tienen perfil de modelos todavía.
+- Gemini CLI no tiene perfil de modelos todavía.
+- En Codex el modelo de cada rol sí se aplica: el arnés lo lee del archivo del rol al iniciar ese agente. La sesión principal no recibe la tabla de niveles: Codex solo lee `AGENTS.md`, que no nombra proveedor. Un rol sin fila en `profiles/models/openai.md` detiene la instalación.
 - Si `CLAUDE.md` es un enlace a `AGENTS.md`, el perfil de Anthropic no se escribe.
 - No hay perfiles de CI: la única plantilla es la de GitHub Actions del stack de React.
 - No se probó que Cursor / Grok Build cargue la regla ni que Claude Code siga la tabla.
 - El resto de este README aún describe la fábrica con términos de un proveedor (por ejemplo "Cloud Agent").
 
+### Codex
+
+`harness apply --harness codex <stack>... <proyecto>` deja el proyecto listo para Codex CLI. Comprobado con Codex CLI 0.180.0 en Windows 10 y con su [documentación de hooks](https://learn.chatgpt.com/docs/hooks).
+
+| Pieza | Qué se instala | Cómo lo usa Codex |
+|-------|----------------|-------------------|
+| Reglas | `AGENTS.md` | Lo lee solo, desde la raíz del repositorio hasta la carpeta de trabajo |
+| Hooks | `.codex/hooks.json`, evento `PreToolUse` | `^Bash$` para todo comando de shell y `^apply_patch$` para toda edición; cada regla del stack es un `harness check <regla> --from codex` |
+| Roles | `.codex/agents/harness-*.toml` | Agentes propios del proyecto, que Codex inicia como subagentes |
+| Modelos | `model` y `model_reasoning_effort` en cada rol | Se aplican al iniciar ese agente |
+
+**Lo que tiene que hacer quien abre el proyecto, una vez por máquina.** Codex no ejecuta ningún hook de un proyecto hasta que el usuario lo autoriza, y eso no se puede instalar:
+
+1. Tener `harness` en el `PATH`.
+2. Confiar en el proyecto: abrir `codex` en su carpeta y aceptar la pregunta de confianza (o `codex exec --trust`). Sin eso Codex ignora todo `.codex/` y avisa `Untrusted project-local configuration is disabled`.
+3. Ejecutar `/hooks` dentro de Codex y aprobar cada hook del arnés. Un hook nuevo o cambiado queda en revisión y **se omite** hasta aprobarlo.
+
+Límites:
+
+- **Sin aprobar, no hay cerca.** Probado en vivo: en un proyecto recién instalado y sin confiar, Codex ejecutó `npm install` sin llamar al hook. El mismo binario, con la entrada que Codex documenta, lo deniega con salida 2.
+- **No hay cierre ante fallos.** Un hook que falta, falla con otro código o agota su tiempo deja pasar la acción; Codex no tiene un equivalente de `failClosed`.
+- **La aprobación no viaja con el repositorio.** Codex la guarda en `~/.codex/config.toml`, por ruta absoluta del `hooks.json`, evento, posición y hash de la definición. Cada persona, cada máquina y cada copia del proyecto en otra ruta aprueba de nuevo, y también cada vez que `harness apply` añade una regla. En Windows la misma ruta aparece guardada dos veces, con `\` y con `/`.
+- En un worktree enlazado de git, Codex lee los hooks de la carpeta `.codex/` del checkout principal, no de la del worktree.
+- Los hooks de un mismo evento se lanzan a la vez y basta con que uno deniegue. Las llamadas a herramientas MCP y la búsqueda web no pasan por estas reglas; `^Bash$` y `^apply_patch$` no las cubren.
+- En Windows Codex ejecuta los comandos con PowerShell; las reglas leen la línea como shell POSIX.
+- No se observó en vivo a Codex bloquear una acción con el hook aprobado: aprobarlo es un paso del usuario. Tampoco se observó a Codex iniciar los roles; el formato de `.codex/agents/*.toml` sale de su [documentación de subagentes](https://learn.chatgpt.com/docs/agent-configuration/subagents) y se comprobó que es TOML válido.
+- Si el proyecto declara hooks también en `.codex/config.toml`, Codex carga los dos y avisa; `harness apply` solo lee y extiende `.codex/hooks.json`.
+
 ### Roles e informe del Reviewer
 
-`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en los tres.
+`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en todos; Codex lo recibe en su propio formato.
 
 | Rol | Qué hace |
 |-----|----------|
@@ -485,6 +515,7 @@ Límites conocidos:
 | Cursor / Grok Build | `.cursor/agents/` |
 | Claude Code | `.claude/agents/` |
 | Gemini CLI | `.gemini/agents/` |
+| Codex CLI | `.codex/agents/<rol>.toml`, con `name`, `description`, `developer_instructions`, `model` y `model_reasoning_effort` |
 
 Las reglas de revisión tienen identificador. Las de la base están en `base/review.json` y las de cada stack en `stacks/<stack>/review.json`; el proyecto recibe la lista que le toca en `.harness/review-rules.json`.
 
@@ -518,6 +549,7 @@ Límites:
 - La ejecución en GitHub Actions no se probó; se probaron los mismos pasos en las pruebas del comando.
 - Los roles no se probaron en vivo dentro de ningún arnés. Sus formatos se tomaron de la documentación de cada uno.
 - Cursor también lee `.claude/agents/`; si se instalan los dos, usa el de `.cursor/agents/`.
+- En Codex un rol es un subagente: se inicia cuando se le pide a Codex que delegue en él (por ejemplo, "usa el agente harness-reviewer"). No hay forma de abrir la sesión principal como orquestador.
 
 ## Contribuir
 
