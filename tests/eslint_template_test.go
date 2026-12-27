@@ -3,9 +3,11 @@ package conformance
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -14,14 +16,60 @@ import (
 // eslintE2E turns on the tests that install ESLint from the registry and run
 // it with the template of the React stack. They need pnpm and the network,
 // so they run only where this variable is set; CI sets it.
-const eslintE2E = "HARNESS_ESLINT_E2E"
+//
+// eslintPinned installs pinnedVersions, so a pull request is judged against
+// a known set and a release of those packages cannot fail it. eslintLatest
+// installs the newest version pnpm accepts (the stack makes it wait a day
+// after a release): the scheduled workflow uses it to learn that a new
+// release breaks the template. Any other value is refused.
+const (
+	eslintE2E    = "HARNESS_ESLINT_E2E"
+	eslintPinned = "1"
+	eslintLatest = "latest"
+)
+
+// pinnedVersions are the versions the template was last tested with. Raise
+// them together, after the scheduled run with the latest versions passes.
+// Only these packages are pinned, not what they depend on.
+var pinnedVersions = map[string]string{
+	"eslint":               "10.17.0",
+	"typescript":           "7.1.2",
+	"@babel/core":          "8.1.9",
+	"@babel/eslint-parser": "8.1.8",
+}
+
+var exactVersion = regexp.MustCompile(`^\d+\.\d+\.\d+$`)
+
+// eslintPackages names what pnpm installs for the mode of the run.
+func eslintPackages(mode string, names []string) ([]string, error) {
+	if mode != eslintPinned && mode != eslintLatest {
+		return nil, fmt.Errorf("%s=%q: use %q for the pinned versions or %q for the latest ones", eslintE2E, mode, eslintPinned, eslintLatest)
+	}
+	specs := make([]string, 0, len(names))
+	for _, name := range names {
+		version, pinned := pinnedVersions[name]
+		if !pinned {
+			return nil, fmt.Errorf("%s has no pinned version; add it to pinnedVersions", name)
+		}
+		if mode == eslintLatest {
+			version = "latest"
+		}
+		specs = append(specs, name+"@"+version)
+	}
+	return specs, nil
+}
 
 // eslintProject installs the React stack in a new project and adds the
 // packages named, as a project would.
 func eslintProject(t *testing.T, packages ...string) string {
 	t.Helper()
-	if os.Getenv(eslintE2E) == "" {
+	mode := os.Getenv(eslintE2E)
+	if mode == "" {
 		t.Skipf("set %s=1 to install ESLint and run it with the template", eslintE2E)
+	}
+	specs, err := eslintPackages(mode, packages)
+	if err != nil {
+		t.Fatal(err)
 	}
 	if _, err := exec.LookPath("pnpm"); err != nil {
 		t.Fatalf("%s is set and pnpm is not installed", eslintE2E)
@@ -40,12 +88,35 @@ func eslintProject(t *testing.T, packages ...string) string {
 	if out, err := exec.Command(bin, "apply", "--harness", "claude-code", "react", target).CombinedOutput(); err != nil {
 		t.Fatalf("harness apply: %v\n%s", err, out)
 	}
-	install := exec.Command("pnpm", append([]string{"add", "-D"}, packages...)...)
+	install := exec.Command("pnpm", append([]string{"add", "-D"}, specs...)...)
 	install.Dir = target
 	if out, err := install.CombinedOutput(); err != nil {
-		t.Fatalf("pnpm add %v: %v\n%s", packages, err, out)
+		t.Fatalf("pnpm add %v: %v\n%s", specs, err, out)
+	}
+	for _, name := range packages {
+		installed := installedVersion(t, target, name)
+		if mode == eslintPinned && installed != pinnedVersions[name] {
+			t.Fatalf("%s %s is installed, and %s is the pinned version", name, installed, pinnedVersions[name])
+		}
+		t.Logf("%s %s", name, installed)
 	}
 	return target
+}
+
+// installedVersion reads the version of a package from what pnpm installed.
+func installedVersion(t *testing.T, target, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(target, "node_modules", filepath.FromSlash(name), "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	return manifest.Version
 }
 
 func writeFile(t *testing.T, dir, name, content string) {
