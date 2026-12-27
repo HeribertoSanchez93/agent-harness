@@ -432,3 +432,34 @@ func TestPnpmOnlyBlocksBothBunLockfiles(t *testing.T) {
 		t.Error("a file that only starts like a lockfile was denied")
 	}
 }
+
+// What Codex loads from the project (its hooks and its agents) is a zone of
+// the harness like .cursor/: an agent that could rewrite it could switch the
+// checks off.
+func TestTheCodexFilesAreAHarnessZone(t *testing.T) {
+	for _, path := range []string{".codex/hooks.json", ".codex/agents/harness-tester.toml", "packages/web/.codex/config.toml", `.codex\hooks.json`} {
+		if v := UseEffect(Edit("{}", path), DefaultSettings()); !v.Deny || !strings.Contains(v.UserMessage, ".codex/") {
+			t.Errorf("edit %s: deny = %v, message %q", path, v.Deny, v.UserMessage)
+		}
+	}
+	for _, path := range []string{"docs/codex.md", "src/.codexrc.ts", "my.codex/notes.md"} {
+		if v := UseEffect(Edit("hello", path), DefaultSettings()); v.Deny {
+			t.Errorf("edit %s: denied: %s", path, v.UserMessage)
+		}
+	}
+	for command, deny := range map[string]bool{
+		"rm -rf .codex":                            true,
+		"rm .codex/hooks.json":                     true,
+		"echo '{}' > .codex/hooks.json":            true,
+		"cp /tmp/hooks.json .codex/hooks.json":     true,
+		"mv .codex /tmp/gone":                      true,
+		"sed -i s/harness/true/ .codex/hooks.json": true,
+		"cat .codex/hooks.json":                    false,
+		"ls .codex/agents":                         false,
+		"rm docs/codex.md":                         false,
+	} {
+		if v := ShellBypass(Action{Command: command}, DefaultSettings()); v.Deny != deny {
+			t.Errorf("%s: deny = %v, want %v", command, v.Deny, deny)
+		}
+	}
+}

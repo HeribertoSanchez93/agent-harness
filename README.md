@@ -302,7 +302,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 
 | Check | Script que reemplaza | Qué impide |
 |-------|----------------------|------------|
-| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness |
+| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness (`.cursor/`, `.codex/`, `.githooks/`, la configuración de ESLint, `.github/workflows/`) |
 | `pnpm-only` | `block-npm.sh` | `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`) |
 | `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
 | `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
@@ -311,7 +311,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
 | [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
-| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code` y `gemini` |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code`, `gemini` y `codex` |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
 Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
@@ -479,7 +479,7 @@ Límites conocidos:
 | Pieza | Qué se instala | Cómo lo usa Codex |
 |-------|----------------|-------------------|
 | Reglas | `AGENTS.md` | Lo lee solo, desde la raíz del repositorio hasta la carpeta de trabajo |
-| Hooks | `.codex/hooks.json`, evento `PreToolUse` | `^Bash$` para todo comando de shell y `^apply_patch$` para toda edición; cada regla del stack es un `harness check <regla> --from codex` |
+| Hooks | `.codex/hooks.json`, evento `PreToolUse` | `^Bash$` para los comandos de shell y `^apply_patch$` para las ediciones que Codex hace con su herramienta de parches; cada regla del stack es un `harness check <regla> --from codex` |
 | Roles | `.codex/agents/harness-*.toml` | Agentes propios del proyecto, que Codex inicia como subagentes |
 | Modelos | `model` y `model_reasoning_effort` en cada rol | Se aplican al iniciar ese agente |
 
@@ -496,7 +496,10 @@ Límites:
 - **La aprobación no viaja con el repositorio.** Codex la guarda en `~/.codex/config.toml`, por ruta absoluta del `hooks.json`, evento, posición y hash de la definición. Cada persona, cada máquina y cada copia del proyecto en otra ruta aprueba de nuevo, y también cada vez que `harness apply` añade una regla. En Windows la misma ruta aparece guardada dos veces, con `\` y con `/`.
 - En un worktree enlazado de git, Codex lee los hooks de la carpeta `.codex/` del checkout principal, no de la del worktree.
 - Los hooks de un mismo evento se lanzan a la vez y basta con que uno deniegue. Las llamadas a herramientas MCP y la búsqueda web no pasan por estas reglas; `^Bash$` y `^apply_patch$` no las cubren.
-- En Windows Codex ejecuta los comandos con PowerShell; las reglas leen la línea como shell POSIX.
+- **Lo que se escribe en un shell ya abierto no se revisa.** Según la documentación de Codex, `write_stdin` no vuelve a ejecutar `PreToolUse`: si Codex abre un shell interactivo y después le envía texto, ese texto nunca llega a las reglas.
+- **En Windows las reglas de shell casi no cubren nada.** Codex ejecuta los comandos con PowerShell y las reglas leen la línea como shell POSIX. Observado con el binario: `Set-Content eslint.config.js x`, `Remove-Item eslint.config.js`, `Out-File -FilePath src/App.tsx ...`, `Remove-Item -Recurse .codex` y `powershell -EncodedCommand ...` pasan todas las reglas de shell (salida 0). Sí se deniegan `npm install`, `npm.cmd install` y `cmd /c npm install`. Las ediciones por `apply_patch` se revisan igual en cualquier sistema.
+- **`.codex/` es zona del harness**, igual que `.cursor/`: `use-effect` deniega editar `.codex/hooks.json` o `.codex/agents/*.toml`, y `shell-bypass` deniega borrarlos o sobrescribirlos con comandos POSIX (`rm -rf .codex`, redirecciones, `cp`, `mv`, `sed -i`). Solo los stacks que activan esas dos reglas (hoy React) quedan protegidos; con el stack de Node solo, el agente puede reescribir sus propios hooks. `.claude/` y `.gemini/` no son zona del harness en ningún stack.
+- Los archivos `.codex/agents/harness-*.toml` son del arnés: `harness apply` los reemplaza enteros cada vez, sin avisar. Un cambio hecho a mano (otro modelo, otras instrucciones) se pierde; el modelo se cambia en `profiles/models/openai.md`.
 - No se observó en vivo a Codex bloquear una acción con el hook aprobado: aprobarlo es un paso del usuario. Tampoco se observó a Codex iniciar los roles; el formato de `.codex/agents/*.toml` sale de su [documentación de subagentes](https://learn.chatgpt.com/docs/agent-configuration/subagents) y se comprobó que es TOML válido.
 - Si el proyecto declara hooks también en `.codex/config.toml`, Codex carga los dos y avisa; `harness apply` solo lee y extiende `.codex/hooks.json`.
 

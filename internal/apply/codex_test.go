@@ -3,6 +3,7 @@ package apply
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -176,9 +177,52 @@ func codexAgent(t *testing.T, path ...string) map[string]string {
 	if strings.Contains(body[1], `"""`) {
 		t.Fatalf("%s: the instructions close before their end", path[len(path)-1])
 	}
-	unescape := strings.NewReplacer(`\\`, `\`, `\"`, `"`)
-	keys["developer_instructions"] = unescape.Replace(body[1])
+	keys["developer_instructions"] = tomlUnescape(t, body[1])
 	return keys
+}
+
+// tomlUnescape reads the inside of a multi-line basic string as TOML does:
+// a backslash always starts an escape, and one TOML does not know is an error.
+func tomlUnescape(t *testing.T, text string) string {
+	t.Helper()
+	var out strings.Builder
+	for i := 0; i < len(text); i++ {
+		if text[i] != '\\' {
+			out.WriteByte(text[i])
+			continue
+		}
+		i++
+		if i == len(text) {
+			t.Fatal("the text ends in a backslash")
+		}
+		switch text[i] {
+		case '\\', '"':
+			out.WriteByte(text[i])
+		case 'n':
+			out.WriteByte('\n')
+		case 't':
+			out.WriteByte('\t')
+		case 'r':
+			out.WriteByte('\r')
+		case 'b':
+			out.WriteByte('\b')
+		case 'f':
+			out.WriteByte('\f')
+		case 'u':
+			var r rune
+			if i+4 >= len(text) {
+				t.Fatal("a \\u escape is cut short")
+			}
+			if _, err := fmt.Sscanf(text[i+1:i+5], "%04X", &r); err != nil {
+				t.Fatalf("escape \\u%s: %v", text[i+1:i+5], err)
+			}
+			out.WriteRune(r)
+			i += 4
+		default:
+			t.Fatalf("TOML does not know the escape \\%c", text[i])
+		}
+	}
+	return out.String()
 }
 
 // Codex loads a custom agent from one TOML file with its name, when to use
@@ -241,7 +285,7 @@ func codexFS(profile, role string) fstest.MapFS {
 // Text that TOML would read as an escape or as the end of the string is
 // written so that Codex reads back what the role says.
 func TestACodexAgentKeepsTheTextOfTheRole(t *testing.T) {
-	body := "# Tester\n\nUsa `C:\\tmp` y \"\"\"comillas\"\"\" y una\ttabulación.\nTermina en comilla\""
+	body := "# Tester\n\nUsa `C:\\tmp`, `D:\\x` y una campana\a y \"\"\"comillas\"\"\" y una\ttabulación.\nTermina en comilla\""
 	target := t.TempDir()
 	files := codexFS("| `harness-tester` | `gpt-x` | `low` |\n", body)
 	if err := Run(files, Options{Stacks: []string{"demo"}, Harnesses: codexOnly, Target: target}, &bytes.Buffer{}); err != nil {

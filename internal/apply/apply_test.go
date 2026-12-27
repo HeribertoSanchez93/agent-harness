@@ -123,7 +123,11 @@ func TestEveryInstalledHookNamesARealCheckAndAdapter(t *testing.T) {
 	target := t.TempDir()
 	mustRun(t, target, Options{Stacks: []string{"react", "node", "postgres"}})
 
-	for _, file := range [][]string{{".cursor", "hooks.json"}, {".claude", "settings.json"}, {".gemini", "settings.json"}} {
+	for _, file := range [][]string{{".cursor", "hooks.json"}, {".claude", "settings.json"}, {".gemini", "settings.json"}, {".codex", "hooks.json"}} {
+		installed := commands(t, append([]string{target}, file...)...)
+		if len(installed) == 0 {
+			t.Errorf("%s declares no hook", file[0])
+		}
 		for _, pair := range commands(t, append([]string{target}, file...)...) {
 			check, harness, _ := strings.Cut(pair, " ")
 			if _, ok := checks.Lookup(check); !ok {
