@@ -1,0 +1,43 @@
+name: ESLint template with the latest packages
+
+# The CI of every pull request tests the ESLint template with pinned versions
+# of ESLint, TypeScript and Babel. This run installs whatever is latest, to
+# learn that a new release breaks the template before a project does. It is
+# not a required check: when it fails, the template or the pinned versions
+# in tests/eslint_template_test.go need attention.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Lint with the latest ESLint, TypeScript and Babel
+        env:
+          HARNESS_ESLINT_E2E: latest
+        run: go test ./tests -count=1 -v -run '^TestTheESLintTemplate'
