@@ -302,8 +302,9 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 
 | Check | Script que reemplaza | Qué impide |
 |-------|----------------------|------------|
-| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness |
+| `use-effect` | `block-use-effect.sh` | `useEffect` / `useLayoutEffect` en las carpetas de producto; editar zonas del harness (`.cursor/`, `.codex/`, `.githooks/`, la configuración de ESLint, `.github/workflows/`) |
 | `pnpm-only` | `block-npm.sh` | `npm`, `npx`, `yarn`, `bun`, `bunx` y sus lockfiles (`package-lock.json`, `yarn.lock`, `bun.lock*`) |
+| `pnpm-version` | — (solo en Go) | Otra versión de pnpm que la del arnés: en `"packageManager"` de un `package.json`, y en comandos (`corepack use pnpm@…`, `pnpm dlx pnpm@…`, `pnpm self-update`) |
 | `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
 | `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
 
@@ -311,7 +312,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 |---------|-----------------|
 | [`internal/checks`](internal/checks) | La decisión. Recibe una acción ya normalizada y no sabe de qué arnés viene |
 | [`internal/shell`](internal/shell) | Qué programas ejecuta una línea de shell, incluidos subshells, `bash -c`, `eval`, `find -exec` y los que lanzan a otro (`sudo`, `env`, `timeout`, `xargs`) |
-| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code` y `gemini` |
+| [`internal/adapters`](internal/adapters) | Traduce la entrada y la respuesta de cada arnés. Hoy: `cursor` (Cursor y Grok Build), `claude-code`, `gemini` y `codex` |
 | [`cmd/harness`](cmd/harness) | El comando. Todo lo que no se puede evaluar se deniega |
 
 Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las indica en el comando del hook, y la lista reemplaza a la predeterminada:
@@ -320,6 +321,36 @@ Las carpetas de producto son `src` y `app`. Un proyecto con otra estructura las 
 ./harness check use-effect --from cursor --product-dirs src,app,components
 ./harness check shell-bypass --from cursor --product-dirs src,app,components
 ```
+
+#### La versión de pnpm
+
+Todos los proyectos con el stack `node` o `react` usan la misma versión de pnpm. Está escrita en un solo sitio, la constante `PnpmVersion` de [`internal/checks/pnpmversion.go`](internal/checks/pnpmversion.go); para pasar a otra se cambia ahí y se reinstala `harness`.
+
+```bash
+harness pnpm-version                      # imprime la versión
+harness pnpm-version --check              # comprueba el package.json de la carpeta actual
+harness pnpm-version --check <proyecto>
+```
+
+| Dónde | Qué hace |
+|-------|----------|
+| Hook `pnpm-version` (agentes) | Bloquea escribir otro `"packageManager"` en un `package.json`, los comandos que eligen otra versión y apagar el cambio automático de versión (`manage-package-manager-versions`) |
+| `pre-commit` (stack `react`) | Ejecuta `harness pnpm-version --check`: rechaza el commit si `package.json` no fija esa versión o no fija ninguna |
+| Job `review` del CI (stack `react`) | La misma comprobación, sobre lo que llega al pull request |
+
+Con `"packageManager"` fijado, pnpm descarga y ejecuta esa versión aunque la instalada en la máquina sea otra, y el CI instala la misma porque `pnpm/action-setup` la lee de `package.json`.
+
+Límites:
+
+- Un hook de agente ve solo el texto que una edición cambia, no el archivo entero: que el campo exista lo comprueban `pre-commit` y el CI, no el hook.
+- Una edición parcial que nombra la versión anterior se bloquea, también cuando la corrige: se corrige con `pnpm pkg set packageManager=pnpm@<versión>` o reescribiendo el archivo entero.
+- El hook no ve un `package.json` escrito con `sed`, `node -e` o una redirección; eso lo detectan `pre-commit` y el CI.
+- `--check` termina en 0 en una carpeta sin `package.json`, solo mira el de la raíz, y lee el archivo de la carpeta de trabajo, no el preparado para el commit.
+- El job `review` del CI compila `harness` desde `main` (o `AGENT_HARNESS_REF`): el paso nuevo falla hasta que este cambio esté en esa rama. Un `harness` anterior en el PATH hace que `pre-commit` rechace todo commit.
+- `pre-commit` avisa y sigue si `harness` no está en el PATH.
+- El stack `node` no instala `pre-commit` ni CI: ahí solo actúa el hook de agente.
+- Al subir la versión, los proyectos ya instalados fallan en `pre-commit` y en el CI hasta que actualicen su `package.json`.
+- Un proyecto instalado antes de este cambio conserva su CI con `version: 10` hasta que se reinstale la plantilla.
 
 #### Un adaptador por arnés
 
@@ -330,6 +361,7 @@ La misma regla responde en el formato que cada arnés entiende. `--from` elige e
 | `cursor` | Cursor y Grok Build | Salida 0 y `{"permission":"deny",...}` en stdout | Salida 0 y `{"permission":"allow"}` |
 | `claude-code` | Claude Code (`PreToolUse`) | Salida 2 y el motivo en stderr, que Claude Code le devuelve al modelo | Salida 0 sin ninguna respuesta |
 | `gemini` | Gemini CLI (`BeforeTool`) | Salida 2 y el motivo en stderr, que el agente recibe como error de la herramienta | Salida 0 sin ninguna respuesta |
+| `codex` | Codex CLI (`PreToolUse`) | Salida 2 y el motivo en stderr | Salida 0 sin ninguna respuesta |
 
 ```bash
 echo '{"tool_name":"Bash","tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --from claude-code
@@ -385,14 +417,14 @@ go install ./cmd/harness
 harness apply react node postgres ../mi-proyecto
 ```
 
-Cuando el binario esté en la rama principal bastará con `go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest`; hoy esa orden todavía no funciona.
+Cuando haya una versión publicada se podrá descargar el binario de GitHub Releases, sin Go (ver «Versiones publicadas» más abajo).
 
 | Qué instala | Dónde |
 |-------------|-------|
 | Las reglas (base + cada stack) | Un bloque marcado dentro de `AGENTS.md`, que leen Cursor, Grok Build y Codex |
 | Las mismas reglas para Claude Code | `CLAUDE.md` con la línea `@AGENTS.md` |
 | Las mismas reglas para Gemini CLI | `context.fileName` en `.gemini/settings.json` |
-| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json` |
+| Un hook por cada regla del stack | `.cursor/hooks.json`, `.claude/settings.json`, `.gemini/settings.json`, `.codex/hooks.json` |
 | Plantillas del stack | ESLint, pnpm, `.githooks/` y el flujo de CI |
 
 Una regla no recibe la acción entera: se escribe como una función que juzga **un archivo** (su ruta y su texto) y otra que juzga el comando de shell. El núcleo recorre los archivos de la acción y la deniega si alguno, o el comando, se deniega. Una regla escrita así, sin guardar nada entre una llamada y otra, no tiene cómo juzgar el texto de un archivo por la ruta de otro. No es una garantía absoluta: una regla que guarde estado propio entre llamadas podría volver a mezclarlos, y eso se revisa al aceptar la regla.
@@ -434,17 +466,42 @@ La plantilla de ESLint del stack React analiza JavaScript y JSX. Para TypeScript
 
 Límites conocidos:
 
-- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
+- Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code, Gemini CLI y Codex no tienen esa opción y siguen adelante sin bloquear.
 - Si una escritura falla a medias (un archivo de solo lectura, por ejemplo), lo ya escrito queda escrito; el comando termina con error y se puede volver a ejecutar.
 - Un archivo de configuración con comentarios o con marca BOM se rechaza en lugar de reescribirse.
-- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación.
-- Codex todavía no se instala: su adaptador está en desarrollo.
+- Sin probar dentro de Cursor, Claude Code ni Gemini CLI: los nombres de herramientas de cada matcher salen de su documentación. Para Codex, ver [Codex](#codex).
 - Al reescribir un archivo de configuración existente, sus claves quedan en orden alfabético.
 - `scripts/apply-harness.sh` sigue disponible; instala solo para Cursor y con los hooks en bash.
 
 **Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
+
+#### Versiones publicadas y máquinas sin `harness`
+
+Un tag `vX.Y.Z` publica en GitHub Releases los binarios (`harness-linux-amd64`, `harness-linux-arm64`, `harness-darwin-amd64`, `harness-darwin-arm64`, `harness-windows-amd64.exe`) y `checksums.txt` con sus SHA-256 ([release.yml](.github/workflows/release.yml)). `harness version` imprime la versión, o `dev` si el binario no salió de un tag de versión.
+
+Los hooks de Cursor y Grok Build bloquean toda acción cuando `harness` no responde. Un Cloud Agent arranca en una máquina nueva, sin `harness`, y no puede ejecutar ni el comando que lo instalaría. Por eso `harness apply`, cuando el propio `harness` es una versión publicada, deja además:
+
+| Archivo | Qué hace |
+|---------|----------|
+| `.cursor/environment.json` | Su paso `install` ejecuta el guion antes de que el agente empiece. Si el proyecto ya tenía un `install`, queda como `bash .cursor/install-harness.sh && ( <el que había> )` y el resto del archivo se conserva. Un `install` de varias líneas o que empieza por `#` se rechaza |
+| `.cursor/install-harness.sh` | Descarga el binario de esa versión, comprueba su SHA-256 y lo instala en `/usr/local/bin` (con `sudo` si hace falta y está permitido) o, si no puede, en `~/.local/bin`; `HARNESS_INSTALL_DIR` elige otra carpeta. No hace nada si esa versión ya está instalada |
+
+Un `harness` compilado desde el código no tiene nada que descargar: no escribe esos archivos y lo dice. Para elegir la versión a mano: `harness apply --harness-version v1.2.3 …`.
+
+Para fijar los binarios del proyecto, copia el `checksums.txt` de la versión a `.cursor/harness-checksums.txt` y haz commit: el guion comprueba contra ese archivo y no contra el de la descarga.
+
+Límites:
+
+- Sin `.cursor/harness-checksums.txt`, el binario y su checksum vienen del mismo sitio: detecta una descarga dañada, no una versión manipulada en GitHub.
+- La documentación de Grok Build dice que `install` se ejecuta en cada Build, después del clone; no dice de forma expresa que ese paso quede fuera de los hooks. No está comprobado en un Cloud Agent real.
+- El paso necesita salida a `github.com` durante el Build. Si falla, el Build falla o el agente arranca bloqueado; no se abre.
+- Solo Cursor y Grok Build tienen este paso. En Claude Code, Gemini y Codex una máquina sin `harness` no está cubierta; si se elige una versión sin instalar `cursor`, `apply` avisa de que no se usa.
+- `~/.local/bin` puede no estar en el `PATH` de los hooks; el guion avisa pero termina bien, así que el Build pasa y el agente queda bloqueado.
+- Un `.cursor/environment.json` en el repositorio puede sustituir al entorno guardado en el panel de Grok Build o Cursor; revisa que no pierdas un paso que tenías allí.
+- Si `.cursor/environment.json` o el guion no se pueden escribir (solo lectura, una carpeta en su lugar), `apply` falla después de haber escrito las reglas y los hooks.
+- Todavía no hay ninguna versión publicada: hasta el primer tag, `--harness-version` apunta a una descarga que no existe.
 
 ---
 
@@ -456,6 +513,7 @@ Las reglas que recibe todo proyecto no nombran proveedor. Un perfil dice cómo l
 |--------|---------|------------------------------|
 | Modelos de xAI | `profiles/models/xai.md` | `.cursor/rules/harness-models.mdc`, como regla que siempre aplica |
 | Modelos de Anthropic | `profiles/models/anthropic.md` | `CLAUDE.md`, entre dos marcas; el resto del archivo no se toca |
+| Modelos de OpenAI | `profiles/models/openai.md` | `model` y `model_reasoning_effort` en el archivo de cada rol de Codex (`.codex/agents/*.toml`); la tabla de niveles va en las instrucciones del orquestador |
 | Despliegue | `profiles/deploy/vercel.md`, `vps.md` | Al final de `AGENTS.md`, solo con `--deploy` |
 
 Cada arnés recibe únicamente los modelos de su proveedor, y `AGENTS.md` no nombra ninguno. Cambiar de modelo o de versión es editar un archivo de perfil y volver a ejecutar `harness apply`.
@@ -464,15 +522,47 @@ Límites conocidos:
 
 - La tabla de modelos es una guía: nada obliga al agente a seguirla.
 - El perfil va con el arnés, no con el modelo en uso. Si en Cursor se elige un modelo de otro proveedor, la tabla instalada no le corresponde.
-- Gemini CLI y Codex no tienen perfil de modelos todavía.
+- Gemini CLI no tiene perfil de modelos todavía.
+- En Codex el modelo de cada rol sí se aplica: el arnés lo lee del archivo del rol al iniciar ese agente. La sesión principal no recibe la tabla de niveles: Codex solo lee `AGENTS.md`, que no nombra proveedor. Un rol sin fila en `profiles/models/openai.md` detiene la instalación.
 - Si `CLAUDE.md` es un enlace a `AGENTS.md`, el perfil de Anthropic no se escribe.
 - No hay perfiles de CI: la única plantilla es la de GitHub Actions del stack de React.
 - No se probó que Cursor / Grok Build cargue la regla ni que Claude Code siga la tabla.
 - El resto de este README aún describe la fábrica con términos de un proveedor (por ejemplo "Cloud Agent").
 
+### Codex
+
+`harness apply --harness codex <stack>... <proyecto>` deja el proyecto listo para Codex CLI. Comprobado con Codex CLI 0.180.0 en Windows 10 y con su [documentación de hooks](https://learn.chatgpt.com/docs/hooks).
+
+| Pieza | Qué se instala | Cómo lo usa Codex |
+|-------|----------------|-------------------|
+| Reglas | `AGENTS.md` | Lo lee solo, desde la raíz del repositorio hasta la carpeta de trabajo |
+| Hooks | `.codex/hooks.json`, evento `PreToolUse` | `^Bash$` para los comandos de shell y `^apply_patch$` para las ediciones que Codex hace con su herramienta de parches; cada regla del stack es un `harness check <regla> --from codex` |
+| Roles | `.codex/agents/harness-*.toml` | Agentes propios del proyecto, que Codex inicia como subagentes |
+| Modelos | `model` y `model_reasoning_effort` en cada rol | Se aplican al iniciar ese agente |
+
+**Lo que tiene que hacer quien abre el proyecto, una vez por máquina.** Codex no ejecuta ningún hook de un proyecto hasta que el usuario lo autoriza, y eso no se puede instalar:
+
+1. Tener `harness` en el `PATH`.
+2. Confiar en el proyecto: abrir `codex` en su carpeta y aceptar la pregunta de confianza (o `codex exec --trust`). Sin eso Codex ignora todo `.codex/` y avisa `Untrusted project-local configuration is disabled`.
+3. Ejecutar `/hooks` dentro de Codex y aprobar cada hook del arnés. Un hook nuevo o cambiado queda en revisión y **se omite** hasta aprobarlo.
+
+Límites:
+
+- **Sin aprobar, no hay cerca.** Probado en vivo: en un proyecto recién instalado y sin confiar, Codex ejecutó `npm install` sin llamar al hook. El mismo binario, con la entrada que Codex documenta, lo deniega con salida 2.
+- **No hay cierre ante fallos.** Un hook que falta, falla con otro código o agota su tiempo deja pasar la acción; Codex no tiene un equivalente de `failClosed`.
+- **La aprobación no viaja con el repositorio.** Codex la guarda en `~/.codex/config.toml`, por ruta absoluta del `hooks.json`, evento, posición y hash de la definición. Cada persona, cada máquina y cada copia del proyecto en otra ruta aprueba de nuevo, y también cada vez que `harness apply` añade una regla. En Windows la misma ruta aparece guardada dos veces, con `\` y con `/`.
+- En un worktree enlazado de git, Codex lee los hooks de la carpeta `.codex/` del checkout principal, no de la del worktree.
+- Los hooks de un mismo evento se lanzan a la vez y basta con que uno deniegue. Las llamadas a herramientas MCP y la búsqueda web no pasan por estas reglas; `^Bash$` y `^apply_patch$` no las cubren.
+- **Lo que se escribe en un shell ya abierto no se revisa.** Según la documentación de Codex, `write_stdin` no vuelve a ejecutar `PreToolUse`: si Codex abre un shell interactivo y después le envía texto, ese texto nunca llega a las reglas.
+- **En Windows las reglas de shell casi no cubren nada.** Codex ejecuta los comandos con PowerShell y las reglas leen la línea como shell POSIX. Observado con el binario: `Set-Content eslint.config.js x`, `Remove-Item eslint.config.js`, `Out-File -FilePath src/App.tsx ...`, `Remove-Item -Recurse .codex` y `powershell -EncodedCommand ...` pasan todas las reglas de shell (salida 0). Sí se deniegan `npm install`, `npm.cmd install` y `cmd /c npm install`. Las ediciones por `apply_patch` se revisan igual en cualquier sistema.
+- **`.codex/` es zona del harness**, igual que `.cursor/`: `use-effect` deniega editar `.codex/hooks.json` o `.codex/agents/*.toml`, y `shell-bypass` deniega borrarlos o sobrescribirlos con comandos POSIX (`rm -rf .codex`, redirecciones, `cp`, `mv`, `sed -i`). Solo los stacks que activan esas dos reglas (hoy React) quedan protegidos; con el stack de Node solo, el agente puede reescribir sus propios hooks. `.claude/` y `.gemini/` no son zona del harness en ningún stack.
+- Los archivos `.codex/agents/harness-*.toml` son del arnés: `harness apply` los reemplaza enteros cada vez, sin avisar. Un cambio hecho a mano (otro modelo, otras instrucciones) se pierde; el modelo se cambia en `profiles/models/openai.md`.
+- No se observó en vivo a Codex bloquear una acción con el hook aprobado: aprobarlo es un paso del usuario. Tampoco se observó a Codex iniciar los roles; el formato de `.codex/agents/*.toml` sale de su [documentación de subagentes](https://learn.chatgpt.com/docs/agent-configuration/subagents) y se comprobó que es TOML válido.
+- Si el proyecto declara hooks también en `.codex/config.toml`, Codex carga los dos y avisa; `harness apply` solo lee y extiende `.codex/hooks.json`.
+
 ### Roles e informe del Reviewer
 
-`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en los tres.
+`harness apply` instala tres roles como agentes de cada arnés. El contenido sale de `base/roles/` y es el mismo en todos; Codex lo recibe en su propio formato.
 
 | Rol | Qué hace |
 |-----|----------|
@@ -485,6 +575,7 @@ Límites conocidos:
 | Cursor / Grok Build | `.cursor/agents/` |
 | Claude Code | `.claude/agents/` |
 | Gemini CLI | `.gemini/agents/` |
+| Codex CLI | `.codex/agents/<rol>.toml`, con `name`, `description`, `developer_instructions`, `model` y `model_reasoning_effort` |
 
 Las reglas de revisión tienen identificador. Las de la base están en `base/review.json` y las de cada stack en `stacks/<stack>/review.json`; el proyecto recibe la lista que le toca en `.harness/review-rules.json`.
 
@@ -518,6 +609,7 @@ Límites:
 - La ejecución en GitHub Actions no se probó; se probaron los mismos pasos en las pruebas del comando.
 - Los roles no se probaron en vivo dentro de ningún arnés. Sus formatos se tomaron de la documentación de cada uno.
 - Cursor también lee `.claude/agents/`; si se instalan los dos, usa el de `.cursor/agents/`.
+- En Codex un rol es un subagente: se inicia cuando se le pide a Codex que delegue en él (por ejemplo, "usa el agente harness-reviewer"). No hay forma de abrir la sesión principal como orquestador.
 
 ## Contribuir
 

@@ -272,7 +272,7 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 	}
 
 	declared := regexp.MustCompile(`"(harness check [^"]+)"`)
-	for file, want := range map[string]int{".cursor/hooks.json": 6, ".claude/settings.json": 6, ".gemini/settings.json": 6} {
+	for file, want := range map[string]int{".cursor/hooks.json": 8, ".claude/settings.json": 8, ".gemini/settings.json": 8} {
 		data, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
@@ -289,6 +289,9 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 			if strings.Contains(command[1], "lint-config") || strings.Contains(command[1], "shell-bypass") {
 				denied = runHarness(t, `{"tool_input":{"command":"git commit --no-verify -m x && rm eslint.config.js","file_path":"eslint.config.js","content":"x"}}`, args...)
 			}
+			if strings.Contains(command[1], "pnpm-version") {
+				denied = runHarness(t, `{"tool_input":{"command":"corepack use pnpm@9.15.0","file_path":"package.json","content":"{\"packageManager\":\"pnpm@9.15.0\"}"}}`, args...)
+			}
 			if isCursor && (denied.permission != "deny" || allowed.permission != "allow") {
 				t.Errorf("%s: denied=%q allowed=%q", command[1], denied.permission, allowed.permission)
 			}
@@ -296,6 +299,81 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 				t.Errorf("%s: denied exit=%d allowed exit=%d (%s)", command[1], denied.code, allowed.code, allowed.stderr)
 			}
 		}
+	}
+}
+
+// What apply installs for Codex is fed back in the two shapes Codex sends: a
+// shell command as Bash and an edit as a patch of apply_patch.
+func TestAppliedCodexHooksBlockThroughTheCommand(t *testing.T) {
+	var enabled struct{ Shell, Edit []string }
+	data, err := os.ReadFile("../../stacks/react/checks.json")
+	if err != nil || json.Unmarshal(data, &enabled) != nil {
+		t.Fatalf("stacks/react/checks.json: %v", err)
+	}
+	target := t.TempDir()
+	if code, _, stderr := applyHarness(t, "--harness", "codex", "react", target); code != 0 {
+		t.Fatalf("apply exit code = %d: %s", code, stderr)
+	}
+	if _, err := os.Stat(filepath.Join(target, ".claude")); err == nil {
+		t.Error("the Claude Code files were written")
+	}
+
+	var config struct {
+		Hooks map[string][]struct {
+			Matcher string
+			Hooks   []struct{ Command string }
+		}
+	}
+	if data, err = os.ReadFile(filepath.Join(target, ".codex", "hooks.json")); err != nil || json.Unmarshal(data, &config) != nil {
+		t.Fatalf(".codex/hooks.json: %v", err)
+	}
+	bash := func(command string) string {
+		input, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": map[string]string{"command": command}})
+		return string(input)
+	}
+	patch := func(file, line string) string {
+		input, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": map[string]string{
+			"command": "*** Begin Patch\n*** Add File: " + file + "\n+" + line + "\n*** End Patch"}})
+		return string(input)
+	}
+	inputs := map[string]struct{ denied, allowed string }{
+		"^Bash$":        {bash("npm install && git commit --no-verify -m x && rm eslint.config.js"), bash("pnpm install")},
+		"^apply_patch$": {patch("src/App.tsx", "useEffect(() => {})"), patch("docs/notes.md", "hello")},
+	}
+	declared := 0
+	for _, group := range config.Hooks["PreToolUse"] {
+		input, ok := inputs[group.Matcher]
+		if !ok {
+			t.Fatalf("unexpected matcher %q", group.Matcher)
+		}
+		for _, hook := range group.Hooks {
+			declared++
+			args := strings.Fields(hook.Command)[1:]
+			denied := input.denied
+			if group.Matcher == "^apply_patch$" && !strings.Contains(hook.Command, "use-effect") {
+				// The other edit checks guard files, not what is written in src/.
+				denied = patch("package-lock.json", "{}")
+				if strings.Contains(hook.Command, "lint-config") {
+					denied = patch("eslint.config.js", "export default []")
+				}
+			}
+			if strings.Contains(hook.Command, "pnpm-version") {
+				// This check guards the version of pnpm, not the other rules.
+				denied = bash("pnpm self-update 9")
+				if group.Matcher == "^apply_patch$" {
+					denied = patch("package.json", `{"packageManager": "pnpm@9.0.0"}`)
+				}
+			}
+			if got := runHarness(t, denied, args...); got.code != 2 || got.stdout != "" || strings.TrimSpace(got.stderr) == "" {
+				t.Errorf("%s: a forbidden action got exit=%d stdout=%q stderr=%q", hook.Command, got.code, got.stdout, got.stderr)
+			}
+			if got := runHarness(t, input.allowed, args...); got.code != 0 || got.stdout != "" || got.stderr != "" {
+				t.Errorf("%s: an allowed action got exit=%d stdout=%q stderr=%q", hook.Command, got.code, got.stdout, got.stderr)
+			}
+		}
+	}
+	if want := len(enabled.Shell) + len(enabled.Edit); declared != want || want == 0 {
+		t.Errorf(".codex/hooks.json declares %d hooks, the stack turns on %d checks", declared, want)
 	}
 }
 

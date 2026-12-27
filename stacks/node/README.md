@@ -52,9 +52,9 @@ Plantillas de referencia (se copian al aplicar el harness si el destino aún no 
 - [`pnpm-workspace.yaml`](./pnpm-workspace.yaml) — `minimumReleaseAge: 1440`, `onlyBuiltDependencies`, `ignoreScripts`
 - [`.npmrc`](./.npmrc) — `engine-strict` e `ignore-scripts`
 
-En `package.json` del proyecto: `"packageManager": "pnpm@10.33.4"` (o otra v10+ fijada por el equipo).
+En `package.json` del proyecto: `"packageManager": "pnpm@10.34.10"`, exactamente. Es la versión de todos los proyectos y la fija agent-harness (`harness pnpm-version` la imprime); el hook `pnpm-version` bloquea otra. Este stack no instala `pre-commit`: la comprobación del archivo entero es `harness pnpm-version --check`, que conviene llamar desde el CI del proyecto.
 
-**Regla Reviewer** (no hook): `pnpm-lock.yaml` presente; `"packageManager": "pnpm@…"` fijado; `onlyBuiltDependencies` auditado y `minimumReleaseAge` en proyectos nuevos.
+**Regla Reviewer** (no hook): `pnpm-lock.yaml` presente; `"packageManager"` en la versión del arnés; `onlyBuiltDependencies` auditado y `minimumReleaseAge` en proyectos nuevos.
 
 Detalle de supply-chain también en [stacks/react/README.md](../react/README.md#cadena-de-suministro-pnpm-v10) (mismo hook, stack frontend).
 

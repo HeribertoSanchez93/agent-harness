@@ -23,7 +23,8 @@ type modelsTarget struct {
 	profile string // the name in profiles/models
 	file    string // what the installation reports
 	// plan validates what the project already has and returns the write to
-	// do later; the write reports whether it wrote.
+	// do later; the write reports whether it wrote. It is nil where the
+	// roles of the harness carry the profile.
 	plan func(target string, profile []byte) (write func() (bool, error), err error)
 }
 

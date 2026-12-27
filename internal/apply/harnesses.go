@@ -20,12 +20,19 @@ type installer struct {
 	plan   func(target string, enabled stackChecks) (write func() error, err error)
 	// models is nil while the harness has no profile of models.
 	models *modelsTarget
+	// roles is nil where the harness loads the roles as they are written,
+	// in Markdown. profile is the model profile of the harness.
+	roles func(target string, roles []role, profile []byte) (write func() error, err error)
+	// note says what the user still has to do before the hooks run.
+	note string
 }
 
 var installers = []installer{
-	{"cursor", ".cursor/agents", planCursor, &modelsTarget{"xai", cursorModelsFile, planCursorModels}},
-	{"claude-code", ".claude/agents", planClaudeCode, &modelsTarget{"anthropic", "CLAUDE.md", planClaudeModels}},
-	{"gemini", ".gemini/agents", planGemini, nil},
+	{"cursor", ".cursor/agents", planCursor, &modelsTarget{"xai", cursorModelsFile, planCursorModels}, nil, ""},
+	{"claude-code", ".claude/agents", planClaudeCode, &modelsTarget{"anthropic", "CLAUDE.md", planClaudeModels}, nil, ""},
+	{"gemini", ".gemini/agents", planGemini, nil, nil, ""},
+	// Codex takes the models inside each role: its roles write the profile.
+	{"codex", codexAgents, planCodex, &modelsTarget{"openai", codexAgents + "/*.toml", nil}, planCodexRoles, codexNote},
 }
 
 type object = map[string]any
@@ -50,6 +57,10 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 	}
 	if _, ok := config["version"]; !ok {
 		config["version"] = 1
+	}
+	writeEnvironment, err := planEnvironment(target, enabled.release)
+	if err != nil {
+		return nil, err
 	}
 	add := func(event string, entry object) error {
 		entries, err := list(file, hooks, event)
@@ -84,6 +95,9 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 	}
 	return func() error {
 		if err := writeJSON(target, file, config); err != nil {
+			return err
+		}
+		if err := writeEnvironment(); err != nil {
 			return err
 		}
 		if enabled.postEditLint == nil {

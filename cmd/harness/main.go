@@ -3,18 +3,25 @@
 //	harness check <name> --from <harness>
 //	harness apply [--harness <list>] [--deploy <profile>] <stack>... <project>
 //	harness review [--rules <file>] [--report <file>] [<project>]
+//	harness pnpm-version [--check [<project>]]
+//	harness version
 //
 // check reads the hook input from stdin and answers in the format of the
 // named harness; anything that cannot be evaluated is denied. apply installs
 // the rules, the stack templates, the roles and the hooks of each harness in
-// a project. review checks the report the Reviewer left.
+// a project. review checks the report the Reviewer left. pnpm-version prints
+// the pnpm version of every project, or checks that a project sets it.
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime/debug"
 	"strings"
 
 	agentharness "github.com/HeribertoSanchez93/agent-harness"
@@ -29,7 +36,40 @@ const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness> [--product-dirs <dir,dir>]"
 
-const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--force-eslint-config] <stack>... <project>"
+const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--harness-version <vX.Y.Z>] [--force-eslint-config] <stack>... <project>"
+
+// version is the release tag, written by the release build
+// (-ldflags "-X main.version=vX.Y.Z").
+var version = "dev"
+
+var releaseTag = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+// releasedVersion is the release this binary was built from, or empty: only
+// a release has binaries a project can download.
+func releasedVersion() string {
+	if releaseTag.MatchString(version) {
+		return version
+	}
+	// go install module@vX.Y.Z records the version without the flag.
+	if info, ok := debug.ReadBuildInfo(); ok && version == "dev" && releaseTag.MatchString(info.Main.Version) {
+		return info.Main.Version
+	}
+	return ""
+}
+
+// runVersion prints the release, or "dev" for a build that is not one.
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 0 {
+		fmt.Fprintln(stderr, "harness version: takes no arguments\nusage: harness version")
+		return exitDenied
+	}
+	if released := releasedVersion(); released != "" {
+		fmt.Fprintln(stdout, released)
+	} else {
+		fmt.Fprintln(stdout, "dev")
+	}
+	return 0
+}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -39,8 +79,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && args[0] == "apply" {
 		return runApply(args[1:], stdout, stderr)
 	}
+	if len(args) > 0 && args[0] == "version" {
+		return runVersion(args[1:], stdout, stderr)
+	}
 	if len(args) > 0 && args[0] == "review" {
 		return runReview(args[1:], stdout, stderr)
+	}
+	if len(args) > 0 && args[0] == "pnpm-version" {
+		return runPnpmVersion(args[1:], stdout, stderr)
 	}
 	name, harness, settings, err := parseCheckArgs(args)
 	if err != nil {
@@ -61,6 +107,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // of a denial.
 func runApply(args []string, stdout, stderr io.Writer) int {
 	opts, err := parseApplyArgs(args)
+	if err == nil && opts.HarnessVersion == "" {
+		opts.HarnessVersion = releasedVersion()
+	}
 	if err == nil {
 		fmt.Fprintf(stdout, "harness apply: %s -> %s\n", strings.Join(opts.Stacks, ", "), opts.Target)
 		err = apply.Run(agentharness.Files, opts, stdout)
@@ -108,6 +157,17 @@ func parseApplyArgs(args []string) (apply.Options, error) {
 			}
 			if opts.Deploy = strings.TrimSpace(value); opts.Deploy == "" {
 				return opts, fmt.Errorf("--deploy needs a profile")
+			}
+		case flag == "--harness-version":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--harness-version needs a release (vX.Y.Z)")
+				}
+				i++
+				value = args[i]
+			}
+			if opts.HarnessVersion = strings.TrimSpace(value); opts.HarnessVersion == "" {
+				return opts, fmt.Errorf("--harness-version needs a release (vX.Y.Z)")
 			}
 		case args[i] == "--force-eslint-config":
 			opts.ForceESLintConfig = true
@@ -197,6 +257,38 @@ func parseCheckArgs(args []string) (name, harness string, settings checks.Settin
 		}
 	}
 	return positional[0], harness, settings, nil
+}
+
+const pnpmVersionUsage = "usage: harness pnpm-version [--check [<project>]]"
+
+// runPnpmVersion prints the pnpm version every project uses, or with --check
+// tells whether the package.json of a project sets it. A project without a
+// package.json has nothing to check.
+func runPnpmVersion(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stdout, checks.PnpmVersion)
+		return 0
+	}
+	if args[0] != "--check" || len(args) > 2 {
+		fmt.Fprintf(stderr, "harness pnpm-version: cannot read the arguments\n%s\n", pnpmVersionUsage)
+		return exitDenied
+	}
+	project := "."
+	if len(args) == 2 {
+		project = args[1]
+	}
+	data, err := os.ReadFile(filepath.Join(project, "package.json"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0
+	}
+	if err == nil {
+		err = checks.VerifyPackageManager(data)
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "harness pnpm-version: %v\n", err)
+		return exitDenied
+	}
+	return 0
 }
 
 const reviewUsage = "usage: harness review [--rules <file>] [--report <file>] [<project>]"

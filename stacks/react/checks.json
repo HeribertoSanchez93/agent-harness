@@ -1,1 +1,1 @@
-{"shell":["shell-bypass","pnpm-only","lint-config"],"edit":["use-effect","pnpm-only","lint-config"]}
+{"shell":["shell-bypass","pnpm-only","pnpm-version","lint-config"],"edit":["use-effect","pnpm-only","pnpm-version","lint-config"]}

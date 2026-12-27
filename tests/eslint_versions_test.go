@@ -93,7 +93,8 @@ func readWorkflow(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(data)
+	// A checkout on Windows may have CRLF line endings.
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
 }
 
 // The scheduled workflow counts the tests that passed, because go test
