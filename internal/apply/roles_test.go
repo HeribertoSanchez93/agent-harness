@@ -176,6 +176,10 @@ func TestTheInstalledCIChecksTheReviewersReport(t *testing.T) {
 	if strings.Contains(ci, "secrets.") {
 		t.Error("the installed CI must not need a secret")
 	}
+	// The parser the ESLint template loads for TypeScript needs Node 22.
+	if !strings.Contains(ci, `node-version: "22"`) {
+		t.Error("the installed CI must run on Node 22, which the ESLint parser of the stack needs")
+	}
 	if strings.Contains(ci, "\t") {
 		t.Error("the workflow has a tab, which YAML does not accept for indentation")
 	}
