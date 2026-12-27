@@ -357,6 +357,13 @@ func TestAppliedCodexHooksBlockThroughTheCommand(t *testing.T) {
 					denied = patch("eslint.config.js", "export default []")
 				}
 			}
+			if strings.Contains(hook.Command, "pnpm-version") {
+				// This check guards the version of pnpm, not the other rules.
+				denied = bash("pnpm self-update 9")
+				if group.Matcher == "^apply_patch$" {
+					denied = patch("package.json", `{"packageManager": "pnpm@9.0.0"}`)
+				}
+			}
 			if got := runHarness(t, denied, args...); got.code != 2 || got.stdout != "" || strings.TrimSpace(got.stderr) == "" {
 				t.Errorf("%s: a forbidden action got exit=%d stdout=%q stderr=%q", hook.Command, got.code, got.stdout, got.stderr)
 			}
