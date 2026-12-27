@@ -535,10 +535,11 @@ func contains(list []string, want string) bool {
 	return false
 }
 
-// The ESLint template must load in a project without typescript-eslint (a
-// JavaScript project), parse JSX there, and keep the rule against effects.
-// It is loaded with node, as ESLint does; without node the test is skipped.
-func TestTheESLintTemplateLoadsWithoutTheTypeScriptParser(t *testing.T) {
+// The ESLint template must load with node, as ESLint loads it, parse JSX and
+// keep the rule against effects on the product files. It runs no ESLint: the
+// tests in tests/eslint_template_test.go install it and lint real files.
+// Without node the test is skipped; tests/run.sh, which CI runs, needs node.
+func TestTheESLintTemplateLoads(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
@@ -546,7 +547,7 @@ func TestTheESLintTemplateLoadsWithoutTheTypeScriptParser(t *testing.T) {
 	target := t.TempDir()
 	mustRun(t, target, Options{Stacks: []string{"react"}})
 	template := read(t, target, "eslint.config.js")
-	if !strings.Contains(template, "import('typescript-eslint')") {
+	if !strings.Contains(template, "import('@babel/eslint-parser')") {
 		t.Error("the template does not look for the TypeScript parser")
 	}
 	// .mjs so node reads it as a module, as it would in a project whose
@@ -555,7 +556,6 @@ func TestTheESLintTemplateLoadsWithoutTheTypeScriptParser(t *testing.T) {
 	write(t, `import config from './eslint.config.mjs';
 const out = config.map((block) => ({
   files: block.files,
-  parser: Boolean(block.languageOptions && block.languageOptions.parser),
   jsx: Boolean(block.languageOptions?.parserOptions?.ecmaFeatures?.jsx),
   rules: Object.keys(block.rules ?? {}),
 }));
@@ -569,10 +569,9 @@ console.log(JSON.stringify(out));
 		t.Fatalf("the template does not load: %v\n%s", err, stdout)
 	}
 	var blocks []struct {
-		Files  []string `json:"files"`
-		Parser bool     `json:"parser"`
-		JSX    bool     `json:"jsx"`
-		Rules  []string `json:"rules"`
+		Files []string `json:"files"`
+		JSX   bool     `json:"jsx"`
+		Rules []string `json:"rules"`
 	}
 	if err := json.Unmarshal(stdout, &blocks); err != nil {
 		t.Fatalf("%v: %s", err, stdout)
@@ -580,9 +579,6 @@ console.log(JSON.stringify(out));
 	jsx, effects := false, false
 	for _, block := range blocks {
 		files := strings.Join(block.Files, " ")
-		if block.Parser {
-			t.Errorf("a block sets a parser without typescript-eslint installed: %v", block.Files)
-		}
 		jsx = jsx || (block.JSX && strings.Contains(files, "jsx"))
 		if strings.Contains(files, "src/") && strings.Contains(files, "tsx") {
 			effects = contains(block.Rules, "no-restricted-imports") && contains(block.Rules, "no-restricted-syntax")

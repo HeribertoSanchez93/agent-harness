@@ -410,7 +410,7 @@ Las reglas propias del proyecto se escriben fuera del bloque: lo que esté dentr
 
 Un `AGENTS.md` instalado por una versión anterior del arnés no tiene marcas, así que se trata como texto del proyecto: las reglas viejas quedan arriba y las nuevas debajo, duplicadas. El comando lo avisa y hay que borrar la copia vieja a mano, una vez.
 
-La plantilla de ESLint del stack React analiza JavaScript y JSX. Para TypeScript carga el parser de `typescript-eslint` si el proyecto lo tiene instalado (`pnpm add -D typescript-eslint`); sin él, los archivos `.ts` y `.tsx` fallan con `Parsing error`. Un proyecto que ya tenía la plantilla anterior la conserva: para recibir la nueva hay que reinstalar con `--force-eslint-config`.
+La plantilla de ESLint del stack React analiza JavaScript y JSX. Para TypeScript carga el parser de Babel si el proyecto lo tiene instalado (`pnpm add -D @babel/core @babel/eslint-parser`); sin él, los archivos `.ts` y `.tsx` fallan con `Parsing error`. Se eligió Babel porque lee la sintaxis de TypeScript sin depender de la versión del compilador: `typescript-eslint` 8.77 no admite TypeScript 7. Esos paquetes piden Node 22.18 o superior, y por eso el CI del stack usa Node 22. La plantilla solo cambia el análisis de `src/` y `app/`. Límite conocido: Babel no lee `export @decorador class` (sí `@decorador export class`) ni la forma antigua `module Nombre {}`. Un proyecto que ya tenía la plantilla anterior la conserva: para recibir la nueva hay que reinstalar con `--force-eslint-config`.
 
 Límites conocidos:
 

@@ -81,13 +81,15 @@ La config del linter es zona protegida. Un agente **no** debe debilitar, desacti
 
 La configuración flat vive en `eslint.config.js` (copiada desde este stack solo si el proyecto aún no tiene config de ESLint). No debilitar estas reglas en `src/` sin aprobación explícita del equipo.
 
-La plantilla analiza JavaScript y JSX sin nada más. Para TypeScript necesita el parser de `typescript-eslint` como dependencia de desarrollo del proyecto:
+La plantilla analiza JavaScript y JSX sin nada más. Para TypeScript usa el parser de Babel, que lee la sintaxis sin depender de la versión de TypeScript del proyecto. Va como dependencia de desarrollo:
 
 ```bash
-pnpm add -D typescript-eslint
+pnpm add -D @babel/core @babel/eslint-parser
 ```
 
-Si `pnpm run lint` falla con `Parsing error` en archivos `.ts` o `.tsx`, falta esa dependencia. Instalarla es el arreglo: no edites la configuración ni crees otra.
+Esos paquetes piden Node 22.18 o superior; el CI del stack usa Node 22.
+
+Si `pnpm run lint` falla con `Parsing error` en archivos `.ts` o `.tsx`, faltan esas dependencias. Instalarlas es el arreglo: no edites la configuración ni crees otra.
 
 ## CI en `develop` y `main`
 

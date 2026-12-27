@@ -1,24 +1,40 @@
 // Plantilla de agent-harness para el stack React.
 //
-// TypeScript: los archivos .ts y .tsx se analizan con el parser de
-// typescript-eslint. Instálalo en el proyecto:
+// JavaScript y JSX se analizan sin instalar nada más.
 //
-//   pnpm add -D typescript-eslint
+// TypeScript: los archivos .ts y .tsx se analizan con el parser de Babel, que
+// lee la sintaxis de TypeScript sin depender de la versión del compilador.
+// Instálalo en el proyecto:
 //
-// Sin ese paquete solo se analiza JavaScript, y cada archivo TypeScript
-// falla con "Parsing error". Instalar la dependencia es el arreglo: esta
-// configuración no se edita. typescript-eslint admite un rango de versiones
-// de TypeScript y avisa cuando la instalada queda fuera.
-let tsParser = null;
+//   pnpm add -D @babel/core @babel/eslint-parser
+//
+// Esos paquetes piden Node 22.18 o superior.
+//
+// Sin esos paquetes cada archivo TypeScript falla con "Parsing error".
+// Instalar las dependencias es el arreglo: esta configuración no se edita.
+let babelParser = null;
 try {
-  tsParser = (await import('typescript-eslint')).parser;
+  babelParser = (await import('@babel/eslint-parser')).default;
 } catch (error) {
   // Un proyecto solo de JavaScript no lo tiene instalado, y no lo necesita.
   // Cualquier otro fallo se avisa: sin el parser, TypeScript no se analiza.
-  if (error?.code !== 'ERR_MODULE_NOT_FOUND') {
-    console.warn(`agent-harness: no se pudo cargar typescript-eslint (${error?.message ?? error}); los archivos TypeScript no se analizan.`);
+  const absent = /^Cannot find (package|module) '@babel\/eslint-parser'/.test(error?.message ?? '');
+  if (!absent) {
+    console.warn(`agent-harness: no se pudo cargar @babel/eslint-parser (${error?.message ?? error}); los archivos TypeScript no se analizan. Comprueba que @babel/core está instalado.`);
   }
 }
+
+// La sintaxis que Babel no activa por defecto y TypeScript sí admite.
+const typescript = ['typescript', 'decorators-legacy', 'decoratorAutoAccessors', 'deferredImportEvaluation'];
+
+const withBabel = (plugins) => ({
+  parser: babelParser,
+  parserOptions: {
+    requireConfigFile: false,
+    // La configuración de Babel del proyecto no interviene en el análisis.
+    babelOptions: { babelrc: false, configFile: false, parserOpts: { plugins } },
+  },
+});
 
 // Solo el código de producto: fuera de estas carpetas la plantilla no cambia
 // qué archivos analiza ESLint.
@@ -34,15 +50,10 @@ export default [
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
   },
-  ...(tsParser
+  ...(babelParser
     ? [
-        {
-          files: ['{src,app}/**/*.{ts,tsx}'],
-          languageOptions: {
-            parser: tsParser,
-            parserOptions: { ecmaFeatures: { jsx: true } },
-          },
-        },
+        { files: ['{src,app}/**/*.ts'], languageOptions: withBabel(typescript) },
+        { files: ['{src,app}/**/*.tsx'], languageOptions: withBabel([...typescript, 'jsx']) },
       ]
     : []),
   {
