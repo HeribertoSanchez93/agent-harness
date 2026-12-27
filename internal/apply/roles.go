@@ -17,13 +17,15 @@ import (
 const reviewRulesFile = ".harness/review-rules.json"
 
 type role struct {
-	name string
-	text []byte
+	name        string
+	description string
+	text        []byte // the whole file, header included
+	body        []byte // what follows the header
 }
 
 // A role starts with its name and description and nothing else: the header
 // the three harnesses accept. Gemini CLI refuses a key it does not know.
-var roleHeader = regexp.MustCompile(`^---\nname: ([a-z][a-z-]*)\ndescription: \S[^\n]*\n---\n`)
+var roleHeader = regexp.MustCompile(`^---\nname: ([a-z][a-z-]*)\ndescription: (\S[^\n]*)\n---\n`)
 
 // readRoles returns the roles in base/roles, each checked to be a file every
 // harness loads.
@@ -53,7 +55,8 @@ func readRoles(files fs.FS) ([]role, error) {
 		if string(header[1]) != name {
 			return nil, fmt.Errorf("base/roles/%s: is named %q in its header", entry.Name(), header[1])
 		}
-		roles = append(roles, role{name, text})
+		description := strings.TrimSpace(string(header[2]))
+		roles = append(roles, role{name, description, text, text[len(header[0]):]})
 	}
 	return roles, nil
 }

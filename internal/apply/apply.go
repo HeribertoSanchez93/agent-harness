@@ -83,21 +83,33 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	// written, so a file that cannot be read stops the whole installation.
 	var writes []func() error
 	models := make([]func() (bool, error), len(installers))
+	roleWrites := make([]func() error, len(installers))
 	for i, install := range installers {
 		write, err := install.plan(opts.Target, enabled)
 		if err != nil {
 			return err
 		}
 		writes = append(writes, write)
-		if install.models == nil {
-			continue
+		var profile []byte
+		if install.models != nil {
+			if profile, err = readProfile(files, "models", install.models.profile); err != nil {
+				return err
+			}
 		}
-		profile, err := readProfile(files, "models", install.models.profile)
-		if err != nil {
-			return err
+		roleWrites[i] = func() error { return writeRoles(opts.Target, install.agents, roles) }
+		if install.roles != nil {
+			if roleWrites[i], err = install.roles(opts.Target, roles, profile); err != nil {
+				return err
+			}
 		}
-		if models[i], err = install.models.plan(opts.Target, profile); err != nil {
-			return err
+		switch {
+		case install.models == nil:
+		case install.models.plan == nil:
+			models[i] = func() (bool, error) { return len(roles) > 0, nil }
+		default:
+			if models[i], err = install.models.plan(opts.Target, profile); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -136,7 +148,10 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 			return err
 		}
 		fmt.Fprintf(out, "  hooks: %s\n", installers[i].name)
-		if err := writeRoles(opts.Target, installers[i].agents, roles); err != nil {
+		if installers[i].note != "" {
+			fmt.Fprintf(out, "    %s\n", installers[i].note)
+		}
+		if err := roleWrites[i](); err != nil {
 			return err
 		}
 		if len(roles) > 0 {

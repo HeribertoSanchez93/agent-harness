@@ -5,6 +5,7 @@ import "regexp"
 var (
 	harnessZones = []*regexp.Regexp{
 		regexp.MustCompile(`(^|/)\.cursor(/|$)`),
+		regexp.MustCompile(`(^|/)\.codex(/|$)`),
 		regexp.MustCompile(`(^|/)\.githooks(/|$)`),
 		regexp.MustCompile(`(?i)eslint\.config`),
 		regexp.MustCompile(`(^|/)\.github/workflows(/|$)`),
@@ -21,7 +22,7 @@ var useEffect = Rule{File: func(f File, s Settings) Verdict {
 		for _, zone := range harnessZones {
 			if zone.MatchString(p) {
 				return deny(
-					"Bloqueado: no se puede editar .cursor/, .githooks/, eslint.config ni .github/workflows/ desde el agente.",
+					"Bloqueado: no se puede editar .cursor/, .codex/, .githooks/, eslint.config ni .github/workflows/ desde el agente.",
 					"Zonas de seguridad del harness; estas rutas no son editables por herramientas del agente.",
 				)
 			}

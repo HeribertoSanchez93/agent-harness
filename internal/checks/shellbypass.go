@@ -25,7 +25,7 @@ var (
 	noVerify    = pattern(`--no-verify\b`)
 	gitConfig   = pattern(`(?i)\bgit{s}+config\b`)
 	hooksPath   = pattern(`(?i)core\.hooksPath`)
-	harnessPath = pattern(`(?i)(\.cursor/|\.githooks/|eslint\.config(?:\.[A-Za-z0-9]+)?|\.eslintrc(?:\.[A-Za-z0-9]+)?|\.github/workflows/)`)
+	harnessPath = pattern(`(?i)(\.cursor/|\.codex/|\.githooks/|eslint\.config(?:\.[A-Za-z0-9]+)?|\.eslintrc(?:\.[A-Za-z0-9]+)?|\.github/workflows/)`)
 
 	// Ways of writing a file from the shell without going through an edit tool.
 	inlineWrite = `sed{s}+-i|perl{s}+-pi|perl{s}+-i\b|tee\b|python3?{s}+-c\b|node{s}+-e\b|cat{s}+[^|>]*>|echo{s}+[^|>]*>|{s}>>{s}|{s}>{s}`
@@ -137,7 +137,7 @@ func shellBypassCommand(command string, s Settings) Verdict {
 		)
 	case altersFile.MatchString(c) && harnessPath.MatchString(c), anyCommand(writesInto(isHarnessPath, fileAlterers)):
 		return deny(
-			"Bloqueado: no se pueden modificar .cursor/, .githooks/, eslint.config.*, .eslintrc* ni .github/workflows/ por shell.",
+			"Bloqueado: no se pueden modificar .cursor/, .codex/, .githooks/, eslint.config.*, .eslintrc* ni .github/workflows/ por shell.",
 			"Zonas de seguridad del harness: no sobrescribas ni borres la config de ESLint ni otras zonas protegidas por redirecciones, sed, tee, rm o cp.",
 		)
 	case writesFile.MatchString(c) && productPath.MatchString(c), anyCommand(writesInto(isProductPath, fileWriters)):
