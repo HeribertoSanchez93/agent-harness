@@ -81,6 +81,14 @@ La config del linter es zona protegida. Un agente **no** debe debilitar, desacti
 
 La configuración flat vive en `eslint.config.js` (copiada desde este stack solo si el proyecto aún no tiene config de ESLint). No debilitar estas reglas en `src/` sin aprobación explícita del equipo.
 
+La plantilla analiza JavaScript y JSX sin nada más. Para TypeScript necesita el parser de `typescript-eslint` como dependencia de desarrollo del proyecto:
+
+```bash
+pnpm add -D typescript-eslint
+```
+
+Si `pnpm run lint` falla con `Parsing error` en archivos `.ts` o `.tsx`, falta esa dependencia. Instalarla es el arreglo: no edites la configuración ni crees otra.
+
 ## CI en `develop` y `main`
 
 El workflow copiado desde este stack dispara en `push` y `pull_request` sobre **`develop` y `main`**, alineado con el Gitflow (`feature` → `develop` → Preview → `main`). Así los PRs de features hacia `develop` también pasan lint y build con **pnpm** antes del Preview.

@@ -27,7 +27,7 @@ Este directorio concentra **reglas duras**, **hooks deterministas** y plantillas
 3. **`preToolUse` + `beforeShellExecution` — `block-npm.sh`:** cadena de suministro (ver siguiente sección).
 4. **`preToolUse` + `beforeShellExecution` — `block-eslint-config-edit.sh`:** anti-pisado de ESLint (ver sección dedicada).
 5. **`postToolUse` — `post-edit-lint.sh`:** ESLint puntual (o contexto útil sin `node_modules`).
-6. **`eslint.config.js`:** `no-restricted-imports` y `no-restricted-syntax` alineados con el hook.
+6. **`eslint.config.js`:** `no-restricted-imports` y `no-restricted-syntax` alineados con el hook. Analiza JavaScript y JSX; para TypeScript usa el parser de `typescript-eslint` si el proyecto lo tiene instalado (`pnpm add -D typescript-eslint`). Sin ese paquete, cada archivo `.ts`/`.tsx` falla con `Parsing error`.
 7. **`.githooks/pre-commit` / `pre-push`:** `pnpm run lint` y `pnpm run build`.
 8. **CI** (`.github/workflows/ci.yml`): dispara en `push` y `pull_request` sobre `develop` y `main` (ver [CI](#cicd-en-develop-y-main)).
 

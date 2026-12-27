@@ -410,6 +410,8 @@ Las reglas propias del proyecto se escriben fuera del bloque: lo que esté dentr
 
 Un `AGENTS.md` instalado por una versión anterior del arnés no tiene marcas, así que se trata como texto del proyecto: las reglas viejas quedan arriba y las nuevas debajo, duplicadas. El comando lo avisa y hay que borrar la copia vieja a mano, una vez.
 
+La plantilla de ESLint del stack React analiza JavaScript y JSX. Para TypeScript carga el parser de `typescript-eslint` si el proyecto lo tiene instalado (`pnpm add -D typescript-eslint`); sin él, los archivos `.ts` y `.tsx` fallan con `Parsing error`. Un proyecto que ya tenía la plantilla anterior la conserva: para recibir la nueva hay que reinstalar con `--force-eslint-config`.
+
 Límites conocidos:
 
 - Los hooks llaman a `harness`, que tiene que estar en el `PATH` de quien abra el proyecto. Si falta, Cursor bloquea porque cada hook se declara con `failClosed`; Claude Code y Gemini CLI no tienen esa opción y siguen adelante sin bloquear.
