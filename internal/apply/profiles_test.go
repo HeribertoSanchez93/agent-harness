@@ -100,7 +100,7 @@ func TestApplyAddsTheDeployProfileThatIsAsked(t *testing.T) {
 		t.Error("a deploy provider is named without --deploy")
 	}
 	rules := read(t, vercel, "AGENTS.md")
-	if !strings.Contains(rules, "# Despliegue: Vercel") || !strings.HasPrefix(rules, read(t, plain, "AGENTS.md")) {
+	if !strings.Contains(rules, "# Despliegue: Vercel") || !strings.HasPrefix(rules, strings.TrimSuffix(read(t, plain, "AGENTS.md"), endMark+"\n")) {
 		t.Error("the Vercel profile does not follow the neutral rules")
 	}
 
