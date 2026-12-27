@@ -26,6 +26,20 @@ jobs:
         with:
           go-version-file: go.mod
 
+      # The ESLint template of the React stack is tested by installing ESLint
+      # and running it, which needs pnpm and the registry.
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       # The tests live in tests/ so they run the same way locally and here.
       - name: Run harness tests
+        env:
+          HARNESS_ESLINT_E2E: "1"
         run: bash tests/run.sh

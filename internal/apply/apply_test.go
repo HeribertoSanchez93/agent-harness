@@ -534,3 +534,60 @@ func contains(list []string, want string) bool {
 	}
 	return false
 }
+
+// The ESLint template must load with node, as ESLint loads it, parse JSX and
+// keep the rule against effects on the product files. It runs no ESLint: the
+// tests in tests/eslint_template_test.go install it and lint real files.
+// Without node the test is skipped; tests/run.sh, which CI runs, needs node.
+func TestTheESLintTemplateLoads(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+	template := read(t, target, "eslint.config.js")
+	if !strings.Contains(template, "import('@babel/eslint-parser')") {
+		t.Error("the template does not look for the TypeScript parser")
+	}
+	// .mjs so node reads it as a module, as it would in a project whose
+	// package.json says "type": "module".
+	write(t, template, target, "eslint.config.mjs")
+	write(t, `import config from './eslint.config.mjs';
+const out = config.map((block) => ({
+  files: block.files,
+  jsx: Boolean(block.languageOptions?.parserOptions?.ecmaFeatures?.jsx),
+  rules: Object.keys(block.rules ?? {}),
+}));
+console.log(JSON.stringify(out));
+`, target, "load.mjs")
+
+	cmd := exec.Command(node, "load.mjs")
+	cmd.Dir = target
+	stdout, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("the template does not load: %v\n%s", err, stdout)
+	}
+	var blocks []struct {
+		Files []string `json:"files"`
+		JSX   bool     `json:"jsx"`
+		Rules []string `json:"rules"`
+	}
+	if err := json.Unmarshal(stdout, &blocks); err != nil {
+		t.Fatalf("%v: %s", err, stdout)
+	}
+	jsx, effects := false, false
+	for _, block := range blocks {
+		files := strings.Join(block.Files, " ")
+		jsx = jsx || (block.JSX && strings.Contains(files, "jsx"))
+		if strings.Contains(files, "src/") && strings.Contains(files, "tsx") {
+			effects = contains(block.Rules, "no-restricted-imports") && contains(block.Rules, "no-restricted-syntax")
+		}
+	}
+	if !jsx {
+		t.Errorf("no block parses JSX: %s", stdout)
+	}
+	if !effects {
+		t.Errorf("the rule against effects is not on the product files: %s", stdout)
+	}
+}
