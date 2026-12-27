@@ -13,10 +13,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Sin "version": la acción instala la que fija "packageManager" en
+      # package.json, que agent-harness mantiene igual en todos los proyectos.
+      # Con las dos, la acción falla si no coinciden letra por letra.
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -88,6 +89,9 @@ jobs:
       - name: Compilar harness
         working-directory: agent-harness
         run: go build -o "$RUNNER_TEMP/harness" ./cmd/harness
+
+      - name: Versión de pnpm
+        run: '"$RUNNER_TEMP/harness" pnpm-version --check project'
 
       - name: Informe del Reviewer
         run: '"$RUNNER_TEMP/harness" review project'

@@ -14,6 +14,16 @@ if ! command -v pnpm >/dev/null 2>&1; then
   exit 1
 fi
 
+# La versión de pnpm es la misma en todos los proyectos: la fija agent-harness.
+if command -v harness >/dev/null 2>&1; then
+  if ! harness pnpm-version --check; then
+    echo "pre-commit: package.json no fija la versión de pnpm del arnés. Commit rechazado." >&2
+    exit 1
+  fi
+else
+  echo "pre-commit: harness no está en el PATH; no se comprobó la versión de pnpm." >&2
+fi
+
 if ! pnpm run lint; then
   echo "pre-commit: pnpm run lint falló. Commit rechazado." >&2
   exit 1

@@ -48,7 +48,7 @@ Sustituye `npx <pkg>` por `pnpm dlx <pkg>` y `npm run <script>` por `pnpm run <s
 El Reviewer y el agente deben comprobar en proyectos nuevos (y al migrar):
 
 - Existe **`pnpm-lock.yaml`** y no hay `package-lock.json`.
-- `package.json` fija `"packageManager": "pnpm@…"`.
+- `package.json` fija exactamente `"packageManager": "pnpm@10.34.10"`. Es la versión de pnpm de todos los proyectos y la decide agent-harness: no la cambies. El hook `pnpm-version` bloquea otra versión en `package.json` y los comandos que eligen otra (`corepack use pnpm@…`, `pnpm dlx pnpm@…`, `pnpm self-update`).
 - Lifecycle scripts bloqueados: `onlyBuiltDependencies` auditado (lista explícita) y/o `ignoreScripts`.
 - `minimumReleaseAge` (recomendado `1440`) en `pnpm-workspace.yaml`.
 
