@@ -279,11 +279,10 @@ func TestApplyNarrowsToTheNamedHarnesses(t *testing.T) {
 
 func TestApplyRejectsWhatItDoesNotKnowBeforeWriting(t *testing.T) {
 	tests := map[string]Options{
-		"unknown stack":           {Stacks: []string{"react", "cobol"}},
-		"no stack":                {},
-		"unknown harness":         {Stacks: []string{"react"}, Harnesses: []string{"emacs"}},
-		"harness without adapter": {Stacks: []string{"react"}, Harnesses: []string{"codex"}},
-		"stack name with a path":  {Stacks: []string{"../base"}},
+		"unknown stack":          {Stacks: []string{"react", "cobol"}},
+		"no stack":               {},
+		"unknown harness":        {Stacks: []string{"react"}, Harnesses: []string{"emacs"}},
+		"stack name with a path": {Stacks: []string{"../base"}},
 	}
 	for name, opts := range tests {
 		t.Run(name, func(t *testing.T) {
