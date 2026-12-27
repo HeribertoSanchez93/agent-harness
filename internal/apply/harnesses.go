@@ -58,6 +58,10 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 	if _, ok := config["version"]; !ok {
 		config["version"] = 1
 	}
+	writeEnvironment, err := planEnvironment(target, enabled.release)
+	if err != nil {
+		return nil, err
+	}
 	add := func(event string, entry object) error {
 		entries, err := list(file, hooks, event)
 		if err != nil {
@@ -91,6 +95,9 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 	}
 	return func() error {
 		if err := writeJSON(target, file, config); err != nil {
+			return err
+		}
+		if err := writeEnvironment(); err != nil {
 			return err
 		}
 		if enabled.postEditLint == nil {

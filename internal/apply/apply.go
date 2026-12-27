@@ -30,6 +30,10 @@ type Options struct {
 	// Deploy names the profile in profiles/deploy added to the rules; empty
 	// leaves the rules without a provider of deployment.
 	Deploy string
+	// HarnessVersion is the release (vX.Y.Z) the project installs on a
+	// machine that does not have harness; empty when this harness was not
+	// built from a release, and then no environment is written.
+	HarnessVersion string
 }
 
 // stackChecks is stacks/<stack>/checks.json: the checks a stack turns on.
@@ -40,6 +44,10 @@ type stackChecks struct {
 	// postEditLint is the script that gives Cursor lint feedback after an
 	// edit, when a stack brings one. It is not a check: it blocks nothing.
 	postEditLint []byte
+
+	// release is Options.HarnessVersion, for the harness that writes an
+	// environment. It does not come from a stack.
+	release string
 }
 
 var stackName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -51,6 +59,9 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		return errors.New("name at least one stack")
 	}
 	opts.Stacks = appendNew(nil, opts.Stacks...) // a stack named twice counts once
+	if err := validRelease(opts.HarnessVersion); err != nil {
+		return err
+	}
 	installers, err := chosenInstallers(opts.Harnesses)
 	if err != nil {
 		return err
@@ -59,6 +70,7 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	enabled.release = opts.HarnessVersion
 	rules, err := mergedRules(files, opts.Stacks)
 	if err != nil {
 		return err
@@ -151,6 +163,16 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		if installers[i].note != "" {
 			fmt.Fprintf(out, "    %s\n", installers[i].note)
 		}
+		if installers[i].name == "cursor" {
+			if opts.HarnessVersion != "" {
+				fmt.Fprintf(out, "  environment: %s installs harness %s on a new machine\n", environmentFile, opts.HarnessVersion)
+			} else if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(installScript))); err == nil {
+				fmt.Fprintf(out, "  %s left as it was: this harness is not a released version\n", environmentFile)
+			} else {
+				fmt.Fprintf(out, "  %s not written: this harness is not a released version, so there is nothing to download;\n", environmentFile)
+				fmt.Fprintln(out, "    a cloud agent on a new machine is blocked by the hooks until harness is installed there (--harness-version vX.Y.Z)")
+			}
+		}
 		if err := roleWrites[i](); err != nil {
 			return err
 		}
@@ -167,6 +189,10 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		if wrote {
 			fmt.Fprintf(out, "  models: %s -> %s\n", installers[i].models.profile, installers[i].models.file)
 		}
+	}
+	if opts.HarnessVersion != "" && !installs(installers, "cursor") {
+		// A version that installs nothing must not look like it did.
+		fmt.Fprintf(out, "  harness %s is not installed on new machines: only cursor has an environment (%s), and it was not chosen\n", opts.HarnessVersion, environmentFile)
 	}
 	if gitHooks {
 		useGitHooks(opts.Target, out)
@@ -337,6 +363,15 @@ func useGitHooks(target string, out io.Writer) {
 		return
 	}
 	fmt.Fprintln(out, "  git core.hooksPath=.githooks")
+}
+
+func installs(chosen []installer, name string) bool {
+	for _, install := range chosen {
+		if install.name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func chosenInstallers(names []string) ([]installer, error) {

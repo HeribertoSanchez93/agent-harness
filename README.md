@@ -417,7 +417,7 @@ go install ./cmd/harness
 harness apply react node postgres ../mi-proyecto
 ```
 
-Cuando el binario esté en la rama principal bastará con `go install github.com/HeribertoSanchez93/agent-harness/cmd/harness@latest`; hoy esa orden todavía no funciona.
+Cuando haya una versión publicada se podrá descargar el binario de GitHub Releases, sin Go (ver «Versiones publicadas» más abajo).
 
 | Qué instala | Dónde |
 |-------------|-------|
@@ -476,6 +476,32 @@ Límites conocidos:
 **Estado:** los proyectos destino siguen usando los scripts bash, que no reciben las correcciones de fugas: esas existen solo en el binario. El binario los reemplazará cuando exista su distribución (un ejecutable por sistema, con suma de verificación); ver [la propuesta](docs/propuesta-portabilidad.md). `post-edit-lint.sh` no es un check de permiso y no se migra en esta fase.
 
 Las plantillas de CI que se copian a proyectos destino (p. ej. [stacks/react/.github/workflows/ci.yml](stacks/react/.github/workflows/ci.yml)) se documentan en el README de cada stack.
+
+#### Versiones publicadas y máquinas sin `harness`
+
+Un tag `vX.Y.Z` publica en GitHub Releases los binarios (`harness-linux-amd64`, `harness-linux-arm64`, `harness-darwin-amd64`, `harness-darwin-arm64`, `harness-windows-amd64.exe`) y `checksums.txt` con sus SHA-256 ([release.yml](.github/workflows/release.yml)). `harness version` imprime la versión, o `dev` si el binario no salió de un tag de versión.
+
+Los hooks de Cursor y Grok Build bloquean toda acción cuando `harness` no responde. Un Cloud Agent arranca en una máquina nueva, sin `harness`, y no puede ejecutar ni el comando que lo instalaría. Por eso `harness apply`, cuando el propio `harness` es una versión publicada, deja además:
+
+| Archivo | Qué hace |
+|---------|----------|
+| `.cursor/environment.json` | Su paso `install` ejecuta el guion antes de que el agente empiece. Si el proyecto ya tenía un `install`, queda como `bash .cursor/install-harness.sh && ( <el que había> )` y el resto del archivo se conserva. Un `install` de varias líneas o que empieza por `#` se rechaza |
+| `.cursor/install-harness.sh` | Descarga el binario de esa versión, comprueba su SHA-256 y lo instala en `/usr/local/bin` (con `sudo` si hace falta y está permitido) o, si no puede, en `~/.local/bin`; `HARNESS_INSTALL_DIR` elige otra carpeta. No hace nada si esa versión ya está instalada |
+
+Un `harness` compilado desde el código no tiene nada que descargar: no escribe esos archivos y lo dice. Para elegir la versión a mano: `harness apply --harness-version v1.2.3 …`.
+
+Para fijar los binarios del proyecto, copia el `checksums.txt` de la versión a `.cursor/harness-checksums.txt` y haz commit: el guion comprueba contra ese archivo y no contra el de la descarga.
+
+Límites:
+
+- Sin `.cursor/harness-checksums.txt`, el binario y su checksum vienen del mismo sitio: detecta una descarga dañada, no una versión manipulada en GitHub.
+- La documentación de Grok Build dice que `install` se ejecuta en cada Build, después del clone; no dice de forma expresa que ese paso quede fuera de los hooks. No está comprobado en un Cloud Agent real.
+- El paso necesita salida a `github.com` durante el Build. Si falla, el Build falla o el agente arranca bloqueado; no se abre.
+- Solo Cursor y Grok Build tienen este paso. En Claude Code, Gemini y Codex una máquina sin `harness` no está cubierta; si se elige una versión sin instalar `cursor`, `apply` avisa de que no se usa.
+- `~/.local/bin` puede no estar en el `PATH` de los hooks; el guion avisa pero termina bien, así que el Build pasa y el agente queda bloqueado.
+- Un `.cursor/environment.json` en el repositorio puede sustituir al entorno guardado en el panel de Grok Build o Cursor; revisa que no pierdas un paso que tenías allí.
+- Si `.cursor/environment.json` o el guion no se pueden escribir (solo lectura, una carpeta en su lugar), `apply` falla después de haber escrito las reglas y los hooks.
+- Todavía no hay ninguna versión publicada: hasta el primer tag, `--harness-version` apunta a una descarga que no existe.
 
 ---
 
