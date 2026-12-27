@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -53,8 +55,10 @@ func TestTheESLintTestsRefuseAnUnknownMode(t *testing.T) {
 // Every package the tests install has a pinned version that is exact: no
 // range, tag or empty value.
 func TestThePinnedVersionsAreExact(t *testing.T) {
-	for _, name := range []string{"eslint", "typescript", "@babel/core", "@babel/eslint-parser"} {
-		version := pinnedVersions[name]
+	if len(pinnedVersions) == 0 {
+		t.Fatal("no version is pinned")
+	}
+	for name, version := range pinnedVersions {
 		if !exactVersion.MatchString(version) {
 			t.Errorf("%s is pinned to %q, which is not an exact version", name, version)
 		}
@@ -90,4 +94,55 @@ func readWorkflow(t *testing.T, name string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+// The scheduled workflow counts the tests that passed, because go test
+// passes when -run matches nothing. The pattern and the count it carries
+// must be the tests that exist: renaming or adding one fails here, in the
+// pull request, and not silently on a Monday.
+func TestTheScheduledWorkflowCountsTheTestsItRuns(t *testing.T) {
+	scheduled := readWorkflow(t, "eslint-latest.yml")
+
+	run := regexp.MustCompile(`-run '([^']+)'`).FindStringSubmatch(scheduled)
+	if run == nil {
+		t.Fatal("eslint-latest.yml does not select its tests with -run '<pattern>'")
+	}
+	pattern, err := regexp.Compile(run[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := regexp.MustCompile(`EXPECTED_TESTS: "(\d+)"`).FindStringSubmatch(scheduled)
+	if expected == nil {
+		t.Fatal("eslint-latest.yml does not say how many tests it expects")
+	}
+	want, _ := strconv.Atoi(expected[1])
+
+	source, err := os.ReadFile("eslint_template_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var endToEnd, selected int
+	for _, body := range strings.Split(string(source), "\nfunc ")[1:] {
+		name := body[:strings.Index(body, "(")]
+		if !strings.HasPrefix(name, "Test") || !strings.Contains(body, "eslintProject(t") {
+			continue
+		}
+		endToEnd++
+		if pattern.MatchString(name) {
+			selected++
+		} else {
+			t.Errorf("%s installs ESLint and the scheduled workflow does not run it", name)
+		}
+	}
+	if endToEnd == 0 {
+		t.Fatal("found no test that installs ESLint")
+	}
+	if selected != want {
+		t.Errorf("eslint-latest.yml expects %d tests, and its pattern selects %d", want, selected)
+	}
+	for _, guard := range []string{"set -o pipefail", "--- PASS: " + strings.TrimPrefix(run[1], "^"), `"$passed" != "$EXPECTED_TESTS"`, "exit 1"} {
+		if !strings.Contains(scheduled, guard) {
+			t.Errorf("eslint-latest.yml lost %q, which makes an empty run fail", guard)
+		}
+	}
 }

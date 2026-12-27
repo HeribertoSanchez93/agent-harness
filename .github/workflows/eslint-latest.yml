@@ -37,7 +37,19 @@ jobs:
         with:
           node-version: "22"
 
+      # go test passes when no test matches -run, and a test that skips also
+      # passes. So the run is counted: a rename or a skip must fail this job,
+      # or it would stay green without installing anything.
       - name: Lint with the latest ESLint, TypeScript and Babel
+        shell: bash
         env:
           HARNESS_ESLINT_E2E: latest
-        run: go test ./tests -count=1 -v -run '^TestTheESLintTemplate'
+          EXPECTED_TESTS: "3"
+        run: |
+          set -o pipefail
+          go test ./tests -count=1 -v -run '^TestTheESLintTemplate' | tee eslint-latest.log
+          passed="$(grep -c '^--- PASS: TestTheESLintTemplate' eslint-latest.log || true)"
+          if [ "$passed" != "$EXPECTED_TESTS" ]; then
+            echo "::error::$passed tests ran and passed with the latest versions, and $EXPECTED_TESTS were expected"
+            exit 1
+          fi
