@@ -22,15 +22,35 @@ Elige el modelo y el esfuerzo de razonamiento según el riesgo y la complejidad 
 
 ## Orquestación V1 — 1 agente secuencial
 
-En **Software Factory V1**, por defecto **un solo** agente ejecuta el MVP completo de forma **secuencial**. Ese agente **no** debe lanzar subagentes en paralelo por dentro; el paralelismo (como máximo 3 frentes, o 4 con confirmación) lo abre el **Orquestador** como ejecuciones separadas cuando los frentes son independientes.
+En **Software Factory V1**, por defecto **un solo** agente principal ejecuta cada entrega de forma **secuencial**. Ese agente **no** lanza subagentes en paralelo por dentro. El paralelismo (como máximo 3 frentes, o 4 con confirmación) lo abre el **orquestador externo** como ejecuciones separadas cuando los frentes son grandes e independientes.
 
-Pasadas internas obligatorias antes de dar por cerrada la entrega:
+El **agente principal** de cada entrega orquesta esa entrega: implementa el cambio y, cuando hay un commit, lanza las pasadas de prueba y de revisión como subagentes **secuenciales**. El **orquestador externo** es otra figura: abre ejecuciones separadas; no es el agente principal de cada entrega.
 
-1. **Implementación** — respetar hooks fail-closed del stack y estas reglas.
-2. **Tester** — `lint`, `build`, `typecheck` y tests con **0 errores** (ver puerta de entrega abajo).
-3. **Reviewer** — auditoría semántica de `AGENTS.md` (seguridad fail-closed, rate limits, secretos, paginación, etc.).
+No lances `harness-orchestrator` como subagente: el agente principal ya orquesta su entrega, y un segundo orquestador anidaría niveles. El rol `harness-orchestrator` describe el flujo del agente principal cuando la sesión se abre ya con ese rol.
+
+Pasadas obligatorias, en este orden:
+
+1. **Implementación** — el agente principal escribe el cambio, respetando los hooks fail-closed del stack y estas reglas, y deja un commit.
+2. **Tester** — el agente principal lanza `harness-tester` y espera a que termine. `lint`, `build`, `typecheck` y las pruebas del stack deben terminar con **0 errores** (ver puerta de entrega abajo). Si el stack exige pruebas de interfaz en un navegador, el Tester también las ejecuta.
+3. **Reviewer** — solo cuando el Tester aprueba, el agente principal lanza `harness-reviewer`. Auditoría semántica de `AGENTS.md` (seguridad fail-closed, rate limits, secretos, paginación, etc.).
+
+`harness-tester` y `harness-reviewer` son **obligatorios**. Son la excepción a la regla de no lanzar subagentes. Lánzalos **uno tras otro**, nunca en paralelo, y nunca a la vez que otro subagente.
+
+Cada subagente arranca **sin el contexto** de quien lo lanza. Al lanzarlo, pásale:
+
+- el alcance aprobado en Gate 1
+- el commit a comprobar (`git rev-parse HEAD`)
+- las rutas, comandos y restricciones que necesite para su pasada
+
+Si un rol no se puede lanzar (el arnés lo rechaza, no está instalado o falla al arrancar), **repórtalo**. No sustituyas esa pasada en silencio haciendo tú el trabajo del Tester o del Reviewer.
 
 Cada pasada tiene su rol, que `harness apply` instala como agente del arnés: `harness-orchestrator`, `harness-tester` y `harness-reviewer`. El Reviewer deja `.harness/review-report.json` con un veredicto y su evidencia por cada regla de `.harness/review-rules.json`, y `harness review` comprueba que el informe esté completo, sin ningún `fail` y hecho sobre el commit que se entrega.
+
+Si el Tester no aprueba, o el Reviewer deja algún `fail`, el agente principal corrige, deja un commit nuevo y repite desde el Tester.
+
+### Nivel del Reviewer
+
+`harness-reviewer` usa el **nivel 2** solo cuando el cambio toca API, autenticación o datos. En los demás casos hereda el nivel aprobado en Gate 1. El perfil de modelos del proveedor dice qué modelo concreto corresponde y cómo nombrarlo al lanzar el subagente.
 
 ### Gates humanos
 
@@ -39,9 +59,10 @@ Cada pasada tiene su rol, que `harness apply` instala como agente del arnés: `h
 
 ## Tope de subagentes y pasadas
 
-- **Por defecto:** un solo hilo secuencial. No lances subagentes sin necesidad.
-- **Frentes en paralelo:** como máximo **3** subagentes en paralelo, solo en frentes grandes e **independientes** entre sí.
-- **Un cuarto frente:** tope absoluto de **4** subagentes; requiere **confirmación previa** del usuario.
+- **Por defecto:** un solo hilo secuencial. No lances subagentes sin necesidad. El agente principal no lanza subagentes en paralelo por dentro.
+- **Excepción obligatoria:** `harness-tester` y, cuando este aprueba, `harness-reviewer`, uno tras otro.
+- **Frentes en paralelo:** como máximo **3** ejecuciones separadas, solo en frentes grandes e **independientes** entre sí. Las abre el **orquestador externo**, no el agente principal de cada entrega. Esos frentes no sustituyen al Tester ni al Reviewer de cada entrega.
+- **Un cuarto frente:** tope absoluto de **4** ejecuciones; requiere **confirmación previa** del usuario.
 - **Auditorías:** máximo **2 a 3** pasadas enfocadas; evita bucles infinitos de “una pasada más”.
 
 ## Puerta obligatoria de entrega
@@ -51,7 +72,10 @@ Cada pasada tiene su rol, que `harness apply` instala como agente del arnés: `h
 1. Hooks del arnés (`preToolUse` / `postToolUse`) sin denegaciones pendientes.
 2. Linters del stack con **0 errores**.
 3. Comando de **build** del stack con **0 errores**.
-4. Si el proyecto usa Git con `.githooks`, el **pre-commit** debe pasar antes de commitear.
+4. **Typecheck** y **pruebas** del stack con **0 errores**. Si un comando no existe, el Tester lo dice y no lo cuenta como aprobado.
+5. Si el stack exige pruebas de interfaz en un navegador, el Tester las ejecutó y las reportó. Si no se pudieron ejecutar, no cuenta como aprobado.
+6. Si el proyecto usa Git con `.githooks`, el **pre-commit** debe pasar antes de commitear.
+7. `harness-tester` y `harness-reviewer` se lanzaron y terminaron; `harness review` no reporta problemas sobre el commit que se entrega.
 
 Si falla cualquiera de estos puntos, corrige antes de informar al usuario que el trabajo está listo.
 

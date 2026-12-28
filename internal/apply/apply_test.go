@@ -72,7 +72,7 @@ func TestApplyInstallsTheRulesForEveryHarness(t *testing.T) {
 	mustRun(t, target, Options{Stacks: []string{"react"}})
 
 	agents := read(t, target, "AGENTS.md")
-	for _, want := range []string{"Reglas del stack React", "Tope de subagentes"} {
+	for _, want := range []string{"Reglas del stack React", "Tope de subagentes", "harness-tester", "Playwright", "pnpm run typecheck"} {
 		if !strings.Contains(agents, want) {
 			t.Errorf("AGENTS.md lacks %q", want)
 		}
