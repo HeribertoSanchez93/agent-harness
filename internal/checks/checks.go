@@ -16,6 +16,8 @@ import (
 type Action struct {
 	Files   []File // every file the action changes, each with its own text
 	Command string // the shell command line
+	// Subagent is the subagent the action starts; nil when it starts none.
+	Subagent *Subagent
 }
 
 // File is one file an action creates, edits, moves or deletes, with the text
@@ -80,8 +82,9 @@ func FailClosed(check, reason string) Verdict {
 // settings.
 type Check func(Action, Settings) Verdict
 
-// Rule is how a check is written: one function that judges a single file and
-// one that judges the shell command. Either may be nil.
+// Rule is how a check is written: one function that judges a single file, one
+// that judges the shell command and one that judges the subagent the action
+// starts. Any may be nil.
 //
 // A rule is never handed the whole action, only one piece of it at a time.
 // Written without state kept between calls, it has no way to judge the text
@@ -91,11 +94,20 @@ type Check func(Action, Settings) Verdict
 type Rule struct {
 	File    func(File, Settings) Verdict
 	Command func(command string, s Settings) Verdict
+	// Subagent receives nil when the action starts no subagent: a rule about
+	// subagents has nothing else to judge, and decides what that means.
+	Subagent func(sub *Subagent, s Settings) Verdict
 }
 
 // Check judges an action piece by piece: it is denied when one of its files
-// is denied or its command is denied, and by nothing else.
+// is denied, its command is denied or its subagent is denied, and by nothing
+// else.
 func (r Rule) Check(a Action, s Settings) Verdict {
+	if r.Subagent != nil {
+		if v := r.Subagent(a.Subagent, s); v.Deny {
+			return v
+		}
+	}
 	if r.File != nil {
 		for _, f := range a.Files {
 			if v := r.File(f, s); v.Deny {
@@ -115,6 +127,8 @@ var registry = map[string]Rule{
 	"pnpm-version": pnpmVersion,
 	"lint-config":  lintConfig,
 	"shell-bypass": shellBypass,
+	// Not a check of a stack: the harness that can run it installs it.
+	"subagent-models": subagentModels,
 }
 
 // The checks, as functions over a whole action.
@@ -125,6 +139,7 @@ var (
 	PnpmVersionCheck Check = pnpmVersion.Check
 	LintConfig       Check = lintConfig.Check
 	ShellBypass      Check = shellBypass.Check
+	SubagentModels   Check = subagentModels.Check
 )
 
 // Lookup returns the check registered under name.

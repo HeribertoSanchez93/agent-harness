@@ -307,6 +307,7 @@ echo '{"tool_input":{"command":"npm install"}}' | ./harness check pnpm-only --fr
 | `pnpm-version` | — (solo en Go) | Otra versión de pnpm que la del arnés: en `"packageManager"` de un `package.json`, y en comandos (`corepack use pnpm@…`, `pnpm dlx pnpm@…`, `pnpm self-update`) |
 | `lint-config` | `block-eslint-config-edit.sh` | Crear, editar o borrar la configuración de ESLint |
 | `shell-bypass` | `block-shell-bypass.sh` | `--no-verify` y `git commit -n`, `core.hooksPath` en cualquier forma, escribir, copiar o mover por shell hacia zonas protegidas o código de producto |
+| `subagent-models` | — (solo en Go) | En Cursor / Grok Build, iniciar un subagente con un modelo que no sea `grok-*` o `composer-*` (ni `inherit`), o sin modelo declarado. No lo activa ningún stack: lo instala el arnés `cursor` |
 
 | Carpeta | Responsabilidad |
 |---------|-----------------|
@@ -520,7 +521,7 @@ Cada arnés recibe únicamente los modelos de su proveedor, y `AGENTS.md` no nom
 
 Límites conocidos:
 
-- La tabla de modelos es una guía: nada obliga al agente a seguirla.
+- La tabla de modelos es una guía: nada obliga al agente a seguirla. La excepción son los subagentes de Cursor / Grok Build (ver abajo).
 - El perfil va con el arnés, no con el modelo en uso. Si en Cursor se elige un modelo de otro proveedor, la tabla instalada no le corresponde.
 - Gemini CLI no tiene perfil de modelos todavía.
 - En Codex el modelo de cada rol sí se aplica: el arnés lo lee del archivo del rol al iniciar ese agente. La sesión principal no recibe la tabla de niveles: Codex solo lee `AGENTS.md`, que no nombra proveedor. Un rol sin fila en `profiles/models/openai.md` detiene la instalación.
@@ -528,6 +529,30 @@ Límites conocidos:
 - No hay perfiles de CI: la única plantilla es la de GitHub Actions del stack de React.
 - No se probó que Cursor / Grok Build cargue la regla ni que Claude Code siga la tabla.
 - El resto de este README aún describe la fábrica con términos de un proveedor (por ejemplo "Cloud Agent").
+
+### Modelos de los subagentes en Cursor / Grok Build
+
+En Grok Build un subagente puede correr con un modelo de otro proveedor aunque el agente principal use Grok o Composer, y ese uso se cobra aparte. `harness apply` deja tres cosas para impedirlo:
+
+| Qué | Dónde | Qué hace |
+|-----|-------|----------|
+| Hook `subagentStart` | `.cursor/hooks.json`, sin matcher y con `failClosed` | `harness check subagent-models --from cursor` lee `subagent_model` y rechaza el subagente si el modelo no empieza por `grok-` o `composer-` y no es `inherit` |
+| Regla en el perfil | `.cursor/rules/harness-models.mdc` | Le dice al agente qué modelos puede usar un subagente y qué hacer si el hook lo rechaza |
+| Roles | `.cursor/agents/*.md` | Llevan `model: inherit` y la instrucción de leer las reglas |
+
+Un subagente que no declara modelo también se rechaza: nada prueba cuál usaría. El hook solo permite o rechaza; no cambia el modelo.
+
+Límites conocidos:
+
+- **La versión `v0.1.0` no conoce este check.** Un proyecto cuyo `.cursor/environment.json` instala `v0.1.0` y que recibe este hook bloquea todos los subagentes en un Cloud Agent, también los de Grok ("check desconocido"). Hay que publicar una versión que lo incluya y volver a ejecutar `harness apply` con ella.
+- **No está probado en un Cloud Agent real.** Los nombres de los campos salen de la documentación de Grok Build; no se comprobó qué valor llega en `subagent_model` (por ejemplo, si un subagente que hereda el modelo llega como `inherit`, con el nombre del modelo o vacío). Si llega vacío, el hook rechaza todos los subagentes, también los roles del arnés.
+- Si el subagente de navegador o el de revisión de video solo funcionan con un modelo de otro proveedor, quedan bloqueados por completo. Es la decisión tomada: no hay excepción.
+- El hook no es una garantía de cobro. Hay reportes de que en un Cloud Agent `subagentStart` no se dispara en el primer turno. El control que sí limita el gasto está en la cuenta: el tope mensual de uso adicional (en un plan individual) o el bloqueo de modelos por equipo (solo Enterprise).
+- El modelo del agente principal no se controla: lo elige quien lanza la corrida. `inherit` hereda ese modelo, sea cual sea.
+- `inherit` aparte, el nombre del modelo tiene que ser entero: `grok-` o `composer-`, la versión y, si acaso, opciones entre corchetes. Un identificador con otro formato (por ejemplo `xai/grok-4.7`) se rechaza.
+- La lista de modelos permitidos está en el código (`internal/checks/subagentmodels.go`), no en el perfil: cambiarla es cambiar el binario.
+- No cubre lo que un subagente ya iniciado hace con el escritorio: un comando tecleado en una terminal de la máquina no pasa por los hooks de shell.
+- Solo Cursor / Grok Build. Claude Code, Gemini CLI y Codex no reciben este hook.
 
 ### Codex
 
@@ -572,7 +597,7 @@ Límites:
 
 | Arnés | Dónde quedan |
 |-------|--------------|
-| Cursor / Grok Build | `.cursor/agents/` |
+| Cursor / Grok Build | `.cursor/agents/`, con `model: inherit` en la cabecera y, al final, una sección que manda leer las reglas y limita los modelos de otros subagentes |
 | Claude Code | `.claude/agents/` |
 | Gemini CLI | `.gemini/agents/` |
 | Codex CLI | `.codex/agents/<rol>.toml`, con `name`, `description`, `developer_instructions`, `model` y `model_reasoning_effort` |

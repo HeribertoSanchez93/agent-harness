@@ -261,6 +261,10 @@ func TestEveryCheckJudgesFilesAndCommandApart(t *testing.T) {
 // rule may take the empty path for a protected or a product file.
 func TestATextWithNoPathIsAllowedByEveryCheck(t *testing.T) {
 	for name, rule := range registry {
+		if rule.Subagent != nil {
+			// A rule about subagents denies whatever is not one.
+			continue
+		}
 		for _, content := range []string{"", "useEffect(fn)", "npm install", "eslint.config.js", "package-lock.json"} {
 			for _, action := range []Action{Edit(content), {Files: []File{{Content: content}}}} {
 				if v := rule.Check(action, DefaultSettings()); v.Deny {

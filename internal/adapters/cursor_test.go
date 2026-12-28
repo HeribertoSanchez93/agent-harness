@@ -210,3 +210,59 @@ func TestDecodeGivesThePathOfTheCallEveryText(t *testing.T) {
 		t.Error("the text of an entry did not reach the product file the call names")
 	}
 }
+
+func TestCursorDecodeReadsTheSubagentOfASubagentStart(t *testing.T) {
+	action, err := Cursor{}.Decode([]byte(`{"hook_event_name":"subagentStart","subagent_id":"a1","subagent_type":"computerUseV2","subagent_model":"claude-sonnet-5-5-high","task":"open the page","is_parallel_worker":false}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if action.Subagent == nil || action.Subagent.Type != "computerUseV2" || action.Subagent.Model != "claude-sonnet-5-5-high" {
+		t.Fatalf("subagent = %+v", action.Subagent)
+	}
+	if len(action.Files) != 0 || action.Command != "" {
+		t.Errorf("a subagent carries no file or command: %+v", action)
+	}
+}
+
+func TestCursorDecodeTellsASubagentFromAnyOtherEvent(t *testing.T) {
+	tests := []struct {
+		name, input string
+		subagent    bool
+		model       string
+	}{
+		{"a shell command", `{"hook_event_name":"beforeShellExecution","command":"pnpm install"}`, false, ""},
+		{"an edit", `{"tool_input":{"file_path":"a.md","content":"x"}}`, false, ""},
+		{"the event alone", `{"hook_event_name":"subagentStart"}`, true, ""},
+		{"a model that is a number", `{"subagent_model":5}`, true, ""},
+		{"the event with no model", `{"hook_event_name":"subagentStart","subagent_type":"explore"}`, true, ""},
+		{"a model with no event name", `{"subagent_model":"grok-4.7"}`, true, "grok-4.7"},
+		{"a type with no event name", `{"subagent_type":"explore"}`, true, ""},
+		{"a model that is not text", `{"hook_event_name":"subagentStart","subagent_model":["grok-4.7"]}`, true, ""},
+		{"a null model", `{"hook_event_name":"subagentStart","subagent_model":null}`, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			action, err := Cursor{}.Decode([]byte(tt.input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (action.Subagent != nil) != tt.subagent {
+				t.Fatalf("subagent = %+v, want one: %v", action.Subagent, tt.subagent)
+			}
+			if tt.subagent && action.Subagent.Model != tt.model {
+				t.Errorf("model = %q, want %q", action.Subagent.Model, tt.model)
+			}
+		})
+	}
+}
+
+// Only Cursor and Grok Build send this event; the adapters that share the
+// decoding read no subagent from it.
+func TestOtherAdaptersReadNoSubagent(t *testing.T) {
+	input := []byte(`{"hook_event_name":"subagentStart","subagent_type":"explore","subagent_model":"grok-4.7"}`)
+	for name, adapter := range map[string]Adapter{"claude-code": ClaudeCode{}, "gemini": Gemini{}} {
+		if action, err := adapter.Decode(input); err == nil && action.Subagent != nil {
+			t.Errorf("%s read a subagent: %+v", name, action.Subagent)
+		}
+	}
+}
