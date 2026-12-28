@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -464,30 +465,50 @@ func TestApplyRefusesTheOldChecksumsForANewVersion(t *testing.T) {
 	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, checksumsOf("a"))})
 }
 
-// A write that fails halfway must not leave new checksums under the script
-// of the old version: nothing would notice until a machine installs nothing.
-func TestAFailedUpdateKeepsTheChecksumsTheProjectHad(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a read-only file is replaced on Windows")
+// The script and the checksums change together. When the checksums cannot be
+// written the script goes back, so a failed update never leaves the script of
+// one version over the checksums of another, which nothing would notice
+// until a machine installs nothing.
+func TestAFailedUpdateLeavesTheScriptAndTheChecksumsTogether(t *testing.T) {
+	failChecksums := func(t *testing.T) {
+		t.Helper()
+		real := rename
+		rename = func(from, to string) error {
+			if filepath.Base(to) == filepath.Base(pinnedChecksums) {
+				return errors.New("the disk is full")
+			}
+			return real(from, to)
+		}
+		t.Cleanup(func() { rename = real })
 	}
-	target := t.TempDir()
-	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
-	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
-	environmentPath := filepath.Join(target, ".cursor", "environment.json")
-	if err := os.Chmod(environmentPath, 0o444); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(environmentPath, 0o644) })
 
-	opts := Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0", HarnessChecksums: checksumsFile(t, checksumsOf("b"))}
-	if err := run(t, target, opts); err == nil {
-		t.Skip("this system replaced the read-only file")
-	}
-	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
-		t.Fatal("the pinned checksums changed although the update failed")
-	}
-	// What is left is refused, not kept: the script names the new version.
-	if err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0"}); err == nil {
-		t.Error("apply accepted the old checksums under the new script")
-	}
+	t.Run("an update", func(t *testing.T) {
+		target := t.TempDir()
+		mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+		write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+		script := read(t, target, ".cursor", "install-harness.sh")
+
+		failChecksums(t)
+		err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0", HarnessChecksums: checksumsFile(t, checksumsOf("b"))})
+		if err == nil || !strings.Contains(err.Error(), "the disk is full") {
+			t.Fatalf("err = %v, want the failed write", err)
+		}
+		if read(t, target, ".cursor", "install-harness.sh") != script {
+			t.Error("the script names the new version and its checksums were not written")
+		}
+		if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
+			t.Error("the pinned checksums changed")
+		}
+	})
+
+	t.Run("a first install", func(t *testing.T) {
+		target := t.TempDir()
+		failChecksums(t)
+		if err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, checksumsOf("a"))}); err == nil {
+			t.Fatal("apply did not report the failed write")
+		}
+		if exists(target, ".cursor", "install-harness.sh") {
+			t.Error("a script was left without the checksums the project asked to pin")
+		}
+	})
 }

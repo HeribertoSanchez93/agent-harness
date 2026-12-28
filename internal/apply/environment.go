@@ -88,22 +88,37 @@ func planEnvironment(target, release, checksumsFile string) (func() error, error
 	}
 
 	script := bytes.ReplaceAll(unixLines(installScriptTemplate), []byte("__HARNESS_VERSION__"), []byte(release))
+	scriptFile := filepath.Join(target, filepath.FromSlash(installScript))
 	return func() error {
-		// The script goes first and the checksums last: a write that fails
-		// in between leaves the checksums the project had, and the next
-		// apply refuses them for the version the script now names. The
-		// other order would leave new checksums under the old script, which
-		// nothing would notice.
-		if err := writeFile(target, filepath.Join(target, filepath.FromSlash(installScript)), script, 0o755, true); err != nil {
-			return err
-		}
 		if err := writeJSON(target, file, config); err != nil {
 			return err
 		}
 		if checksums == nil {
+			return writeFile(target, scriptFile, script, 0o755, true)
+		}
+		// The script and the checksums must change together, and two files
+		// cannot be written at once: if the checksums cannot be written the
+		// script goes back to what it was, so a failed update never leaves
+		// one version in the script and the checksums of another.
+		before, readErr := os.ReadFile(scriptFile)
+		if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
+			return readErr
+		}
+		if err := writeFile(target, scriptFile, script, 0o755, true); err != nil {
+			return err
+		}
+		err := writeFile(target, filepath.Join(target, filepath.FromSlash(pinnedChecksums)), checksums, 0o644, false)
+		if err == nil {
 			return nil
 		}
-		return writeFile(target, filepath.Join(target, filepath.FromSlash(pinnedChecksums)), checksums, 0o644, false)
+		restore := os.Remove(scriptFile)
+		if readErr == nil {
+			restore = writeFile(target, scriptFile, before, 0o755, true)
+		}
+		if restore != nil {
+			return fmt.Errorf("%v; and %s could not be put back (%v): it names harness %s, whose checksums were not written", err, installScript, restore, release)
+		}
+		return err
 	}, nil
 }
 
