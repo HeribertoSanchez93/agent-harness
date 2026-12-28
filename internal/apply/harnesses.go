@@ -28,7 +28,7 @@ type installer struct {
 }
 
 var installers = []installer{
-	{"cursor", ".cursor/agents", planCursor, &modelsTarget{"xai", cursorModelsFile, planCursorModels}, nil, ""},
+	{"cursor", ".cursor/agents", planCursor, &modelsTarget{"xai", cursorModelsFile, planCursorModels}, planCursorRoles, ""},
 	{"claude-code", ".claude/agents", planClaudeCode, &modelsTarget{"anthropic", "CLAUDE.md", planClaudeModels}, nil, ""},
 	{"gemini", ".gemini/agents", planGemini, nil, nil, ""},
 	// Codex takes the models inside each role: its roles write the profile.
@@ -44,6 +44,9 @@ const (
 	geminiShell  = "run_shell_command"
 	geminiEdits  = "write_file|replace"
 	lintFeedback = "./.cursor/hooks/post-edit-lint.sh"
+	// subagentModelsCheck keeps the subagents of Cursor and Grok Build on the
+	// models of the xAI profile. No stack turns it on: the harness does.
+	subagentModelsCheck = "subagent-models"
 )
 
 // planCursor declares one entry per check in .cursor/hooks.json. Cursor lets
@@ -87,6 +90,10 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 		if err := add("preToolUse", object{"command": hookCommand(check, "cursor"), "matcher": cursorEdits, "failClosed": true}); err != nil {
 			return nil, err
 		}
+	}
+	// No matcher: every kind of subagent is judged by the model it would use.
+	if err := add("subagentStart", object{"command": hookCommand(subagentModelsCheck, "cursor"), "failClosed": true}); err != nil {
+		return nil, err
 	}
 	if enabled.postEditLint != nil {
 		if err := add("postToolUse", object{"command": lintFeedback, "matcher": cursorEdits}); err != nil {
