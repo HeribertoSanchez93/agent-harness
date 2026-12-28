@@ -4,9 +4,9 @@ Estas reglas se fusionan con `base/AGENTS.md` al aplicar el harness. Aplican a *
 
 ## Naturaleza de estas reglas (revisión del arnés, no hooks)
 
-Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`, o el bloqueo de `npm` / `npx` / `package-lock.json` vía `block-npm.sh`).
+Las secciones de **arquitectura y seguridad** de este archivo son **reglas de revisión del arnés** (Reviewer / `AGENTS.md`): el agente y los revisores humanos deben aplicarlas con **semántica y contexto** al leer o escribir código. No son equivalentes a los **hooks deterministas de sintaxis** del stack (por ejemplo, el bloqueo mecánico de `useEffect` en `stacks/react/` vía `preToolUse`, o el bloqueo de `npm` / `npx` / `package-lock.json` vía `harness check pnpm-only`).
 
-El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible. Los hooks `block-npm.sh` y `block-eslint-config-edit.sh` cubren solo políticas mecánicas: cadena de suministro (`npm`, `npx`, `package-lock.json`) y anti-pisado de la configuración de ESLint.
+El cumplimiento de las reglas de arquitectura y seguridad se valida en **revisión de código**, **CI del proyecto destino** y la puerta de entrega del harness — no por un script que escanee cada patrón posible. Los checks `pnpm-only` y `lint-config` cubren solo políticas mecánicas: cadena de suministro (`npm`, `npx`, `package-lock.json`) y anti-pisado de la configuración de ESLint.
 
 ## Arquitectura y seguridad (revisión obligatoria)
 
@@ -34,11 +34,11 @@ En proyectos Node queda prohibido usar **`npm`**, **`npx`** y **`package-lock.js
 
 ### Hook determinista
 
-`.cursor/hooks/block-npm.sh` (fail-closed) se registra en `beforeShellExecution` y `preToolUse`:
+`harness check pnpm-only` (fail-closed) se registra en `beforeShellExecution` y `preToolUse`:
 
 - Deniega invocaciones reales de `npm` y `npx` (`npm install`, `npm ci`, `npm i`, `npm run`, `npm exec`, `npm pkg`, `npx`, rutas como `/usr/bin/npm`, encadenados `&&` / `;` / `|`, subshells y `bash -c`).
 - Deniega crear o editar `package-lock.json`.
-- Si falta `node` y `python3`, o el JSON del hook está vacío o malformado, **deniega**.
+- Si la entrada no se puede evaluar, **deniega**.
 - Permite `pnpm`, `pnpm dlx`, `pnpm run` y texto que solo menciona `npm` sin ejecutar el binario.
 
 Sustituye `npx <pkg>` por `pnpm dlx <pkg>` y `npm run <script>` por `pnpm run <script>`.
@@ -60,12 +60,12 @@ En proyectos Node la config del linter (`eslint.config.js|mjs|cjs|ts` y `.eslint
 
 ### Hook determinista
 
-`.cursor/hooks/block-eslint-config-edit.sh` (fail-closed) se registra en `preToolUse` (`Write|Edit|StrReplace|MultiEdit`) y `beforeShellExecution`:
+`harness check lint-config` (fail-closed) se registra en `preToolUse` (`Write|Edit|StrReplace|MultiEdit`) y `beforeShellExecution`:
 
 - Deniega crear, editar, sobrescribir o borrar esos archivos (también por redirección o `rm`/`cp` en shell).
 - JSON vacío o malformado → **deny**.
 
-`apply-harness.sh` no pisa un `eslint.config.*` / `.eslintrc*` ya existente en el destino.
+`harness apply` no pisa un `eslint.config.*` / `.eslintrc*` ya existente en el destino.
 
 ## CI en `develop` y `main`
 

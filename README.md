@@ -10,17 +10,17 @@ Orquestación de extremo a extremo: quién decide, cómo ejecuta un Cloud Agent 
 
 ### Rol del Orquestador (Chief of Staff / Orquestador)
 
-El Orquestador es el punto de entrada humano-asistido de la fábrica (por ejemplo, una conversación coordinada en Grok Build / Cursor). Recibe la petición del usuario, **define alcance y riesgo (Gate 1)**, elige el **Tier de modelo** adecuado para cada tarea y **aplica el harness** (`apply-harness.sh` + stacks) en el repositorio destino antes de delegar la ejecución a un Cloud Agent.
+El Orquestador es el punto de entrada humano-asistido de la fábrica (por ejemplo, una conversación coordinada en Grok Build / Cursor). Recibe la petición del usuario, **define alcance y riesgo (Gate 1)**, elige el **Tier de modelo** adecuado para cada tarea y **aplica el harness** (`harness apply` + stacks) en el repositorio destino antes de delegar la ejecución a un Cloud Agent.
 
 ### Ejecución V1 — un Cloud Agent secuencial por MVP
 
-En **V1** no se asume un enjambre de agentes dentro de un mismo MVP: un Cloud Agent **no** lanza subagentes en paralelo salvo que el Orquestador abra frentes separados (ver más abajo). Un solo Cloud Agent recorre el ciclo completo de forma **secuencial**, con **pasadas internas** explícitas:
+En **V1** el agente principal de la entrega **hace de orquestador**. No lanza `harness-orchestrator` como subagente: eso anidaría niveles. Implementa y, con un commit, lanza dos subagentes **obligatorios**, uno tras otro y nunca en paralelo:
 
 1. **Implementación** — código y docs gobernados por hooks deterministas **fail-closed** (`preToolUse`, `beforeShellExecution`, `postToolUse`) y por [base/AGENTS.md](base/AGENTS.md) + stacks activos.
-2. **Tester** — verificación real en el proyecto: `lint`, `build`, `typecheck` y tests del stack con **0 errores** (misma filosofía que la [puerta obligatoria de entrega](base/AGENTS.md#puerta-obligatoria-de-entrega)).
-3. **Reviewer** — auditoría semántica contra `AGENTS.md`: seguridad fail-closed, rate limiting (incl. admin), secretos fuera del repo, paginación SQL, cadena de suministro pnpm, etc.
+2. **Tester** — el agente principal lanza `harness-tester` con el alcance, el commit y lo que necesite (arranca sin contexto). Verificación real: `lint`, `build`, `typecheck` y tests del stack con **0 errores**. En React, un cambio de interfaz se prueba además con Playwright en un navegador real, desde la terminal.
+3. **Reviewer** — solo si el Tester aprueba, lanza `harness-reviewer`. Auditoría semántica contra `AGENTS.md`: seguridad fail-closed, rate limiting (incl. admin), secretos fuera del repo, paginación SQL, cadena de suministro pnpm, etc. Usa nivel 2 solo si el cambio toca API, autenticación o datos; si no, hereda el nivel de Gate 1.
 
-Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el PR.
+Esos dos subagentes son la excepción a no lanzar subagentes. Si un rol no se puede lanzar, se reporta: no se sustituye en silencio. Si una pasada falla, el agente corrige y repite antes de abrir o actualizar el PR.
 
 ### Cuándo sí se abre paralelismo (FinOps / cuota)
 
@@ -76,7 +76,7 @@ flowchart TD
     direction TB
     IN_CA --> RES["Research / Arquitectura<br/>Tier 1-2 cuando aplica"]
     RES --> DEV["Developer · Frontend / Backend<br/>Tier 2-3 · hooks fail-closed"]
-    DEV --> TST["Tester<br/>lint · build · typecheck · tests = 0 errores"]
+    DEV --> TST["Tester<br/>lint · build · typecheck · tests = 0 errores<br/>Playwright si hay cambio de UI"]
     TST -->|"OK"| REV["Reviewer<br/>auditoría semántica AGENTS.md"]
     TST -->|"falla"| DEV
     REV -->|"hallazgos"| DEV
@@ -559,7 +559,7 @@ Límites conocidos:
 - Si el subagente de navegador o el de revisión de video solo funcionan con un modelo de otro proveedor, quedan bloqueados por completo. Es la decisión tomada: no hay excepción.
 - El hook no es una garantía de cobro. Hay reportes de que en un Cloud Agent `subagentStart` no se dispara en el primer turno. El control que sí limita el gasto está en la cuenta: el tope mensual de uso adicional (en un plan individual) o el bloqueo de modelos por equipo (solo Enterprise).
 - El modelo del agente principal no se controla: lo elige quien lanza la corrida. `inherit` hereda ese modelo, sea cual sea.
-- `inherit` aparte, el nombre del modelo tiene que ser entero: `grok-` o `composer-`, la versión y, si acaso, opciones entre corchetes. Un identificador con otro formato (por ejemplo `xai/grok-4.7`) se rechaza.
+- `inherit` aparte, el nombre del modelo tiene que ser entero: `grok-` o `composer-`, la versión y, si acaso, opciones entre corchetes. Un identificador con otro formato (por ejemplo `xai/grok-4.7`) se rechaza. Un modelo permitido con parámetros, como `grok-4.7[reasoning_effort=medium]`, sí pasa.
 - La lista de modelos permitidos está en el código (`internal/checks/subagentmodels.go`), no en el perfil: cambiarla es cambiar el binario.
 - No cubre lo que un subagente ya iniciado hace con el escritorio: un comando tecleado en una terminal de la máquina no pasa por los hooks de shell.
 - Solo Cursor / Grok Build. Claude Code, Gemini CLI y Codex no reciben este hook.
@@ -601,8 +601,8 @@ Límites:
 
 | Rol | Qué hace |
 |-----|----------|
-| `harness-orchestrator` | Lleva la entrega por sus pasadas: implementación, pruebas, revisión |
-| `harness-tester` | Corre lint, build, typecheck y pruebas, y reporta cada resultado |
+| `harness-orchestrator` | Describe el flujo: el agente principal implementa y lanza Tester y Reviewer. No se lanza como subagente anidado |
+| `harness-tester` | Corre lint, build, typecheck y pruebas; en un cambio de interfaz, también Playwright en el navegador |
 | `harness-reviewer` | Da un veredicto con evidencia por cada regla de revisión |
 
 | Arnés | Dónde quedan |

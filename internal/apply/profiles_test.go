@@ -124,7 +124,7 @@ func TestCursorProfileCarriesTheRuleOfSubagents(t *testing.T) {
 	target := t.TempDir()
 	mustRun(t, target, Options{Stacks: []string{"node"}, Harnesses: []string{"cursor"}})
 	rule := read(t, target, filepath.FromSlash(cursorModelsFile))
-	for _, want := range []string{"### Subagentes", "grok-*", "composer-*", "model: inherit", "subagent-models"} {
+	for _, want := range []string{"### Subagentes", "grok-*", "composer-*", "model: inherit", "subagent-models", "grok-4.7[reasoning_effort=medium]"} {
 		if !strings.Contains(rule, want) {
 			t.Errorf("%s does not carry %q", cursorModelsFile, want)
 		}

@@ -50,6 +50,31 @@ func TestEveryRoleHasItsFiveParts(t *testing.T) {
 	}
 }
 
+// The main agent orchestrates: it launches the tester and, only after that
+// pass, the reviewer. Nesting another orchestrator is out. The tester runs
+// browser checks from the terminal and does not approve a UI change it could
+// not run.
+func TestRolesDescribeSequentialPassesAndBrowserChecks(t *testing.T) {
+	orchestrator := read(t, "../../base/roles", "harness-orchestrator.md")
+	for _, want := range []string{"agente principal", "harness-tester", "harness-reviewer", "No lances este rol como subagente", "uno tras otro", "repórtalo"} {
+		if !strings.Contains(orchestrator, want) {
+			t.Errorf("harness-orchestrator lacks %q", want)
+		}
+	}
+	tester := read(t, "../../base/roles", "harness-tester.md")
+	for _, want := range []string{"navegador real", "No uses subagentes de navegador", "no aprobado", "No editas código de producto"} {
+		if !strings.Contains(tester, want) {
+			t.Errorf("harness-tester lacks %q", want)
+		}
+	}
+	reviewer := read(t, "../../base/roles", "harness-reviewer.md")
+	for _, want := range []string{"nivel 2", "API, autenticación o datos", "Gate 1"} {
+		if !strings.Contains(reviewer, want) {
+			t.Errorf("harness-reviewer lacks %q", want)
+		}
+	}
+}
+
 func TestApplyInstallsRolesOnlyForTheChosenHarnesses(t *testing.T) {
 	target := t.TempDir()
 	mustRun(t, target, Options{Stacks: []string{"node"}, Harnesses: []string{"gemini"}})

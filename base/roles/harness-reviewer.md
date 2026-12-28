@@ -11,9 +11,13 @@ Revisar lo que un hook no puede comprobar (seguridad, límites, secretos, consul
 
 ## Entradas
 
+- El alcance aprobado y el commit a revisar. Arrancas sin el contexto de quien te lanzó: si falta alguno, pídelo.
 - `.harness/review-rules.json`: la lista de reglas, cada una con su `id`.
 - `AGENTS.md`: el detalle de cada regla.
 - El cambio a revisar, ya en un commit.
+- El informe del Tester, si te lo pasan: la revisión no sustituye las pruebas.
+
+El modelo con el que corres lo elige quien te lanza, según `AGENTS.md` y el perfil de modelos: nivel 2 solo si el cambio toca API, autenticación o datos; si no, el nivel de Gate 1.
 
 ## Pasos
 

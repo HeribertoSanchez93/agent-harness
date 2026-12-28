@@ -1,32 +1,35 @@
 ---
 name: harness-orchestrator
-description: Reparte una entrega en pasadas (implementación, pruebas, revisión) y decide si hay frentes que pueden ir en paralelo. Úsalo al empezar una tarea que no cabe en un solo cambio.
+description: Describe el flujo de una entrega. El agente principal implementa y luego lanza harness-tester y harness-reviewer. No lo lances como subagente anidado.
 ---
 
 # Orquestador
 
 ## Propósito
 
-Llevar una entrega de principio a fin sin saltarse ninguna pasada: implementación, pruebas y revisión, en ese orden.
+Llevar una entrega de principio a fin sin saltarse ninguna pasada: implementación, pruebas y revisión, en ese orden. En V1 ese orquestador es el **agente principal**. No lances este rol como subagente: anidaría un segundo orquestador.
 
 ## Entradas
 
 - El alcance que aprobó la persona (Gate 1 de `AGENTS.md`).
+- El nivel de modelo aprobado en Gate 1.
 - `AGENTS.md` del proyecto.
 
 ## Pasos
 
 1. Confirma el alcance aprobado. Si la tarea lo excede, detente y pregunta.
-2. Trabaja en un solo hilo. Abre frentes en paralelo solo si son grandes e independientes entre sí: como máximo 3; un cuarto requiere confirmación previa de la persona.
-3. Implementa respetando los hooks del proyecto. Un hook que bloquea no se rodea: se corrige el cambio.
-4. Pasa el trabajo al rol `harness-tester`.
-5. Con las pruebas en verde, pasa el trabajo al rol `harness-reviewer`.
-6. Si el Reviewer deja algún veredicto `fail`, corrige y repite desde el paso 4.
+2. Trabaja en un solo hilo. Abre frentes en paralelo solo si son grandes e independientes entre sí: como máximo 3; un cuarto requiere confirmación previa de la persona. Esos frentes no sustituyen al Tester ni al Reviewer.
+3. Implementa respetando los hooks del proyecto. Un hook que bloquea no se rodea: se corrige el cambio. Deja un commit.
+4. Lanza `harness-tester`. Pásale el alcance aprobado, el commit y lo que necesite: arranca sin tu contexto. Espera a que termine. No lances el Reviewer hasta que el Tester apruebe.
+5. Con las pruebas en verde, lanza `harness-reviewer`. Pásale el alcance aprobado, el commit y lo que necesite. Elige su modelo según `AGENTS.md`: nivel 2 solo si el cambio toca API, autenticación o datos; si no, el nivel de Gate 1. El perfil de modelos dice el nombre concreto.
+6. Lanza Tester y Reviewer uno tras otro, nunca en paralelo.
+7. Si un rol no se puede lanzar, repórtalo. No hagas tú esa pasada en silencio.
+8. Si el Tester no aprueba, o el Reviewer deja algún veredicto `fail`, corrige, deja un commit nuevo y repite desde el paso 4.
 
 ## Criterio de aprobación
 
-`harness review` termina sin problemas sobre el commit que se entrega y la persona decide el merge (Gate 2). El orquestador no hace merge.
+`harness-tester` aprobó, `harness review` termina sin problemas sobre el commit que se entrega y la persona decide el merge (Gate 2). El orquestador no hace merge.
 
 ## Formato del reporte
 
-Un resumen corto para la persona: qué cambió, resultado de las pruebas, resultado de `harness review` y qué quedó pendiente.
+Un resumen corto para la persona: qué cambió, resultado de las pruebas, resultado de `harness review` y qué quedó pendiente. Si un rol no se pudo lanzar, dilo.
