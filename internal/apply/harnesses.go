@@ -61,7 +61,7 @@ func planCursor(target string, enabled stackChecks) (func() error, error) {
 	if _, ok := config["version"]; !ok {
 		config["version"] = 1
 	}
-	writeEnvironment, err := planEnvironment(target, enabled.release)
+	writeEnvironment, err := planEnvironment(target, enabled.release, enabled.checksums)
 	if err != nil {
 		return nil, err
 	}

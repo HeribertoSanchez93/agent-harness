@@ -491,10 +491,20 @@ Los hooks de Cursor y Grok Build bloquean toda acción cuando `harness` no respo
 
 Un `harness` compilado desde el código no tiene nada que descargar: no escribe esos archivos y lo dice. Para elegir la versión a mano: `harness apply --harness-version v1.2.3 …`.
 
-Para fijar los binarios del proyecto, copia el `checksums.txt` de la versión a `.cursor/harness-checksums.txt` y haz commit: el guion comprueba contra ese archivo y no contra el de la descarga.
+Para fijar los binarios del proyecto, descarga el `checksums.txt` de la versión y pásalo a `apply`, que lo deja en `.cursor/harness-checksums.txt`; haz commit de ese archivo. El guion comprueba contra él y no contra el de la descarga:
+
+```bash
+harness apply --harness-version v1.2.3 --harness-checksums ./checksums.txt react node mi-proyecto
+```
+
+Al cambiar de versión hay que pasar el `checksums.txt` de la nueva. Si el proyecto tiene checksums fijados de otra versión y no se le dan los nuevos, `apply` se detiene sin escribir nada: el guion descargaría el binario nuevo, lo compararía con los checksums viejos y no instalaría nada. Un agente no puede corregir ese archivo, porque `.cursor/` es zona del arnés; por eso lo mantiene `apply`. Para dejar de fijarlos, borra el archivo.
 
 Límites:
 
+- `apply` solo comprueba la forma del `checksums.txt` que recibe (un SHA-256 por binario): nada en el archivo dice de qué versión es. Si se le pasa el de otra versión, el guion falla al instalar.
+- `apply` no descarga los checksums: quien lo ejecuta los trae, y de eso depende que fijarlos proteja de una versión manipulada.
+- Si el guion instalado no declara su versión, o los checksums se copiaron antes de que existiera, `apply` no sabe de qué versión son y pide `--harness-checksums`.
+- `--harness-checksums` necesita una versión publicada y el arnés `cursor`; sin alguno de los dos, `apply` se detiene.
 - Sin `.cursor/harness-checksums.txt`, el binario y su checksum vienen del mismo sitio: detecta una descarga dañada, no una versión manipulada en GitHub.
 - La documentación de Grok Build dice que `install` se ejecuta en cada Build, después del clone; no dice de forma expresa que ese paso quede fuera de los hooks. No está comprobado en un Cloud Agent real.
 - El paso necesita salida a `github.com` durante el Build. Si falla, el Build falla o el agente arranca bloqueado; no se abre.

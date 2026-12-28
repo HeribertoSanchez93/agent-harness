@@ -36,7 +36,7 @@ const exitDenied = adapters.ExitDenied
 
 const usage = "usage: harness check <name> --from <harness> [--product-dirs <dir,dir>]"
 
-const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--harness-version <vX.Y.Z>] [--force-eslint-config] <stack>... <project>"
+const applyUsage = "usage: harness apply [--harness <name,name>] [--deploy <profile>] [--harness-version <vX.Y.Z>] [--harness-checksums <file>] [--force-eslint-config] <stack>... <project>"
 
 // version is the release tag, written by the release build
 // (-ldflags "-X main.version=vX.Y.Z").
@@ -168,6 +168,17 @@ func parseApplyArgs(args []string) (apply.Options, error) {
 			}
 			if opts.HarnessVersion = strings.TrimSpace(value); opts.HarnessVersion == "" {
 				return opts, fmt.Errorf("--harness-version needs a release (vX.Y.Z)")
+			}
+		case flag == "--harness-checksums":
+			if !hasValue {
+				if i+1 >= len(args) {
+					return opts, fmt.Errorf("--harness-checksums needs the checksums.txt of the release")
+				}
+				i++
+				value = args[i]
+			}
+			if opts.HarnessChecksums = strings.TrimSpace(value); opts.HarnessChecksums == "" {
+				return opts, fmt.Errorf("--harness-checksums needs the checksums.txt of the release")
 			}
 		case args[i] == "--force-eslint-config":
 			opts.ForceESLintConfig = true
