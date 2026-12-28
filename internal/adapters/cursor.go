@@ -23,9 +23,31 @@ var (
 
 type object = map[string]any
 
-// Decode accepts the tool input either under "tool_input" or at the top level.
+// Decode accepts the tool input either under "tool_input" or at the top level,
+// and the subagent of a subagentStart event.
 func (Cursor) Decode(input []byte) (checks.Action, error) {
-	return decode(input)
+	action, err := decode(input)
+	if err != nil {
+		return action, err
+	}
+	var data object
+	if json.Unmarshal(input, &data) == nil {
+		action.Subagent = subagent(data)
+	}
+	return action, nil
+}
+
+// subagent reads what a subagentStart event says about the subagent, or
+// returns nil for any other event. A model that is not text is read as none.
+func subagent(data object) *checks.Subagent {
+	_, hasType := data["subagent_type"]
+	_, hasModel := data["subagent_model"]
+	if event, _ := data["hook_event_name"].(string); event != "subagentStart" && !hasType && !hasModel {
+		return nil
+	}
+	kind, _ := data["subagent_type"].(string)
+	model, _ := data["subagent_model"].(string)
+	return &checks.Subagent{Type: kind, Model: model}
 }
 
 // decode reads a hook input whose tool arguments are a JSON object, under

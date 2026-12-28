@@ -22,6 +22,11 @@ func TestApplyInstallsTheRolesForEveryHarness(t *testing.T) {
 		for _, name := range roleNames {
 			got := read(t, target, filepath.FromSlash(dir), name+".md")
 			want := strings.ReplaceAll(read(t, "../../base/roles", name+".md"), "\r\n", "\n")
+			if harness == "cursor" {
+				// Cursor and Grok Build get the model and the rules too.
+				header, body, _ := strings.Cut(strings.TrimPrefix(want, "---\n"), "---\n")
+				want = "---\n" + header + "model: inherit\n---\n" + body + cursorRoleRules
+			}
 			if got != want {
 				t.Errorf("%s: %s differs from base/roles", harness, name)
 			}
@@ -182,5 +187,15 @@ func TestTheInstalledCIChecksTheReviewersReport(t *testing.T) {
 	}
 	if strings.Contains(ci, "\t") {
 		t.Error("the workflow has a tab, which YAML does not accept for indentation")
+	}
+}
+
+// A subagent starts with its own context: the role of Cursor and Grok Build
+// names the rules to read and the models it may start another subagent on.
+func TestCursorRolesNameTheRulesAndTheModels(t *testing.T) {
+	for _, want := range []string{"AGENTS.md", cursorModelsFile, "grok-*", "composer-*", "subagent-models"} {
+		if !strings.Contains(cursorRoleRules, want) {
+			t.Errorf("the rules of a Cursor role do not name %q", want)
+		}
 	}
 }

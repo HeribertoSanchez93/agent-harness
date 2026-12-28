@@ -111,8 +111,16 @@ func TestApplyDeclaresEveryCheckOfTheStackInEveryHarness(t *testing.T) {
 				t.Errorf("%s: %s is not declared; got %v", harness, check, got)
 			}
 		}
-		if len(got) != 8 {
-			t.Errorf("%s declares %d hooks, want 8: %v", harness, len(got), got)
+		// Cursor and Grok Build get one more, which no stack turns on.
+		want := 8
+		if harness == "cursor" {
+			want = 9
+		}
+		if contains(got, "subagent-models "+harness) != (harness == "cursor") {
+			t.Errorf("%s: the check of subagents is only for cursor; got %v", harness, got)
+		}
+		if len(got) != want {
+			t.Errorf("%s declares %d hooks, want %d: %v", harness, len(got), want, got)
 		}
 	}
 }
@@ -153,6 +161,10 @@ func TestApplyShapesEachHarnessConfiguration(t *testing.T) {
 	}
 	if got := cursor.Hooks["preToolUse"]; len(got) != 3 || got[0].Matcher != "Write|Edit|StrReplace|MultiEdit" {
 		t.Errorf("cursor preToolUse = %+v", got)
+	}
+	// Every kind of subagent is judged, so the entry has no matcher.
+	if got := cursor.Hooks["subagentStart"]; len(got) != 1 || got[0].Command != "harness check subagent-models --from cursor" || got[0].Matcher != "" {
+		t.Errorf("cursor subagentStart = %+v", got)
 	}
 
 	type group struct {
@@ -367,8 +379,9 @@ func TestCursorHooksFailClosed(t *testing.T) {
 			}
 		}
 	}
-	if checked != 8 {
-		t.Errorf("%d checks declared, want 8", checked)
+	// Eight of the stack and the one of subagents.
+	if checked != 9 {
+		t.Errorf("%d checks declared, want 9", checked)
 	}
 }
 
@@ -431,8 +444,12 @@ func TestApplyExtendsHooksItDoesNotUnderstand(t *testing.T) {
 		write(t, odd, append([]string{target}, file...)...)
 
 		mustRun(t, target, Options{Stacks: []string{"node"}})
-		if got := commands(t, append([]string{target}, file...)...); len(got) != 6 {
-			t.Errorf("%s declares %d hooks, want 6: %v", file[0], len(got), got)
+		want := 6
+		if file[0] == ".cursor" {
+			want = 7 // the check of subagents
+		}
+		if got := commands(t, append([]string{target}, file...)...); len(got) != want {
+			t.Errorf("%s declares %d hooks, want %d: %v", file[0], len(got), want, got)
 		}
 	}
 }
@@ -644,5 +661,30 @@ func TestTheInstalledCommitHookChecksThePnpmVersion(t *testing.T) {
 	}
 	if lint := strings.Index(hook, "pnpm run lint"); lint < check {
 		t.Error("pre-commit runs pnpm before checking its version")
+	}
+}
+
+// A hook that crashes or is missing lets the action through in Cursor unless
+// its entry says failClosed; the check of subagents says so, once, and only
+// Cursor and Grok Build get it.
+func TestApplyBlocksSubagentsOnlyInCursorAndFailsClosed(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"node"}})
+	mustRun(t, target, Options{Stacks: []string{"node"}})
+
+	var cursor struct {
+		Hooks map[string][]struct {
+			Command    string
+			FailClosed bool
+		} `json:"hooks"`
+	}
+	mustUnmarshal(t, read(t, target, ".cursor", "hooks.json"), &cursor)
+	if got := cursor.Hooks["subagentStart"]; len(got) != 1 || !got[0].FailClosed {
+		t.Errorf("cursor subagentStart = %+v, want one entry that fails closed", got)
+	}
+	for _, file := range [][]string{{".claude", "settings.json"}, {".gemini", "settings.json"}, {".codex", "hooks.json"}} {
+		if strings.Contains(read(t, append([]string{target}, file...)...), "subagent-models") {
+			t.Errorf("%s declares the check of subagents", filepath.Join(file...))
+		}
 	}
 }

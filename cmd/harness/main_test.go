@@ -272,7 +272,7 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 	}
 
 	declared := regexp.MustCompile(`"(harness check [^"]+)"`)
-	for file, want := range map[string]int{".cursor/hooks.json": 8, ".claude/settings.json": 8, ".gemini/settings.json": 8} {
+	for file, want := range map[string]int{".cursor/hooks.json": 9, ".claude/settings.json": 8, ".gemini/settings.json": 8} {
 		data, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(file)))
 		if err != nil {
 			t.Fatal(err)
@@ -291,6 +291,15 @@ func TestAppliedHooksBlockThroughTheCommand(t *testing.T) {
 			}
 			if strings.Contains(command[1], "pnpm-version") {
 				denied = runHarness(t, `{"tool_input":{"command":"corepack use pnpm@9.15.0","file_path":"package.json","content":"{\"packageManager\":\"pnpm@9.15.0\"}"}}`, args...)
+			}
+			if strings.Contains(command[1], "subagent-models") {
+				// This check judges the subagent an agent starts, not a tool call.
+				denied = runHarness(t, `{"hook_event_name":"subagentStart","subagent_type":"computerUseV2","subagent_model":"claude-sonnet-5-5-high"}`, args...)
+				allowed = runHarness(t, `{"hook_event_name":"subagentStart","subagent_type":"generalPurpose","subagent_model":"grok-4.7"}`, args...)
+				// An input the adapter cannot read is denied, whatever the model.
+				if unread := runHarness(t, `{"subagent_model":"grok-4.7","tool_input":5}`, args...); unread.permission != "deny" {
+					t.Errorf("%s: an unreadable input got %q", command[1], unread.permission)
+				}
 			}
 			if isCursor && (denied.permission != "deny" || allowed.permission != "allow") {
 				t.Errorf("%s: denied=%q allowed=%q", command[1], denied.permission, allowed.permission)

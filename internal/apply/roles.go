@@ -115,3 +115,29 @@ func writeRoles(target, dir string, roles []role) error {
 	}
 	return nil
 }
+
+// cursorRoleRules closes every role of Cursor and Grok Build. A subagent
+// starts without the context of the agent that launched it, so the role
+// itself says where the rules are and which models it may hand work to.
+const cursorRoleRules = "\n## Reglas y modelos\n\n" +
+	"- Antes de empezar lee `AGENTS.md` y `" + cursorModelsFile + "`: arrancas sin el contexto de quien te lanzó.\n" +
+	"- Si lanzas otro subagente, hazlo con un modelo `grok-*` o `composer-*` del perfil, o con `model: inherit`. El hook `" + subagentModelsCheck + "` rechaza cualquier otro.\n"
+
+// planCursorRoles writes the roles with the model each one runs on, the one
+// of the agent that starts it, and with cursorRoleRules at the end. Only this
+// harness gets them: the base roles keep the header every harness accepts.
+func planCursorRoles(target string, roles []role, _ []byte) (func() error, error) {
+	return func() error {
+		for _, role := range roles {
+			text := fmt.Sprintf("---\nname: %s\ndescription: %s\nmodel: inherit\n---\n%s", role.name, role.description, role.body)
+			if !strings.HasSuffix(text, "\n") {
+				text += "\n"
+			}
+			file := filepath.Join(target, ".cursor", "agents", role.name+".md")
+			if err := writeFile(target, file, []byte(text+cursorRoleRules), 0o644, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	}, nil
+}

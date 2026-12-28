@@ -6,7 +6,7 @@ import (
 )
 
 func TestLookupKnowsEveryCheck(t *testing.T) {
-	for _, name := range []string{"use-effect", "pnpm-only", "pnpm-version", "lint-config", "shell-bypass"} {
+	for _, name := range []string{"use-effect", "pnpm-only", "pnpm-version", "lint-config", "shell-bypass", "subagent-models"} {
 		if _, ok := Lookup(name); !ok {
 			t.Errorf("check %q is not registered", name)
 		}
@@ -52,6 +52,10 @@ func TestDeniedVerdictsExplainThemselves(t *testing.T) {
 
 func TestEmptyActionIsAllowed(t *testing.T) {
 	for name, rule := range registry {
+		if rule.Subagent != nil {
+			// A rule about subagents denies what is not one; see its own tests.
+			continue
+		}
 		if v := rule.Check(Action{}, DefaultSettings()); v.Deny {
 			t.Errorf("%s denies an action with no path, content or command", name)
 		}
