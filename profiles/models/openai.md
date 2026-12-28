@@ -11,6 +11,10 @@ Traduce los niveles de `AGENTS.md` a modelos concretos. Vale cuando el modelo en
 
 Al delegar en un subagente, elige su modelo y su esfuerzo con el mismo criterio.
 
+### Reviewer
+
+`harness-reviewer` usa el nivel 2 solo cuando el cambio toca API, autenticación o datos: `gpt-6.3-astra` con esfuerzo `medium`. En los demás casos hereda el nivel aprobado en Gate 1. Codex aplica la fila de abajo al iniciar el rol y no cambia de modelo según el diff: esa fila es el nivel 2, para cubrir el caso sensible.
+
 ### Modelo de cada rol
 
 `harness apply` escribe estas filas en el archivo de cada rol (`model` y `model_reasoning_effort`), y el arnés las aplica al iniciar ese agente. Cada rol necesita su fila.

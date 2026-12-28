@@ -14,6 +14,8 @@ func TestSubagentModelsAllowsOnlyTheModelsOfTheProfile(t *testing.T) {
 		{"grok-4.5", false},
 		{"composer-2.5", false},
 		{"grok-4.7[effort=high]", false},
+		{"grok-4.7[reasoning_effort=medium]", false},
+		{"grok-4.7[reasoning_effort=medium,fast=false]", false},
 		{"  Grok-4.7  ", false},
 		{"inherit", false},
 		{"claude-sonnet-5-5-high", true},
