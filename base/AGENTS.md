@@ -22,9 +22,11 @@ Elige el modelo y el esfuerzo de razonamiento según el riesgo y la complejidad 
 
 ## Orquestación V1 — 1 agente secuencial
 
-En **Software Factory V1**, el **agente principal** de la entrega hace de orquestador. Implementa el cambio y, cuando hay un commit, lanza las pasadas de prueba y de revisión como subagentes **secuenciales**.
+En **Software Factory V1**, por defecto **un solo** agente principal ejecuta cada entrega de forma **secuencial**. Ese agente **no** lanza subagentes en paralelo por dentro. El paralelismo (como máximo 3 frentes, o 4 con confirmación) lo abre el **orquestador externo** como ejecuciones separadas cuando los frentes son grandes e independientes.
 
-No lances `harness-orchestrator` como subagente: el agente principal ya orquesta, y un segundo orquestador anidaría niveles. El rol `harness-orchestrator` describe este mismo flujo para cuando la sesión se abre ya con ese rol.
+El **agente principal** de cada entrega orquesta esa entrega: implementa el cambio y, cuando hay un commit, lanza las pasadas de prueba y de revisión como subagentes **secuenciales**. El **orquestador externo** es otra figura: abre ejecuciones separadas; no es el agente principal de cada entrega.
+
+No lances `harness-orchestrator` como subagente: el agente principal ya orquesta su entrega, y un segundo orquestador anidaría niveles. El rol `harness-orchestrator` describe el flujo del agente principal cuando la sesión se abre ya con ese rol.
 
 Pasadas obligatorias, en este orden:
 
@@ -57,10 +59,10 @@ Si el Tester no aprueba, o el Reviewer deja algún `fail`, el agente principal c
 
 ## Tope de subagentes y pasadas
 
-- **Por defecto:** un solo hilo secuencial. No lances subagentes sin necesidad.
+- **Por defecto:** un solo hilo secuencial. No lances subagentes sin necesidad. El agente principal no lanza subagentes en paralelo por dentro.
 - **Excepción obligatoria:** `harness-tester` y, cuando este aprueba, `harness-reviewer`, uno tras otro.
-- **Frentes en paralelo:** como máximo **3** subagentes en paralelo, solo en frentes grandes e **independientes** entre sí. Esos frentes no sustituyen al Tester ni al Reviewer de cada entrega.
-- **Un cuarto frente:** tope absoluto de **4** subagentes; requiere **confirmación previa** del usuario.
+- **Frentes en paralelo:** como máximo **3** ejecuciones separadas, solo en frentes grandes e **independientes** entre sí. Las abre el **orquestador externo**, no el agente principal de cada entrega. Esos frentes no sustituyen al Tester ni al Reviewer de cada entrega.
+- **Un cuarto frente:** tope absoluto de **4** ejecuciones; requiere **confirmación previa** del usuario.
 - **Auditorías:** máximo **2 a 3** pasadas enfocadas; evita bucles infinitos de “una pasada más”.
 
 ## Puerta obligatoria de entrega
