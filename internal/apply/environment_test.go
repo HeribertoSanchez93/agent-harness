@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -287,4 +288,227 @@ func TestTheEnvironmentFileIsValidJSONWithTwoSpaces(t *testing.T) {
 func sha256Hex(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
+}
+
+// checksumsOf is a checksums.txt as the release publishes it, with one hash
+// for every binary, all made of the given digit.
+func checksumsOf(digit string) string {
+	var lines strings.Builder
+	for _, asset := range []string{"harness-darwin-amd64", "harness-darwin-arm64", "harness-linux-amd64", "harness-linux-arm64", "harness-windows-amd64.exe"} {
+		lines.WriteString(strings.Repeat(digit, 64) + "  " + asset + "\n")
+	}
+	return lines.String()
+}
+
+// checksumsFile writes a checksums.txt outside the project and returns it.
+func checksumsFile(t *testing.T, content string) string {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "checksums.txt")
+	write(t, content, file)
+	return file
+}
+
+// The project pins the binaries of one version. A script that downloads
+// another version and compares it with those checksums installs nothing, and
+// on a new machine the hooks then deny everything.
+func TestApplyRefusesANewVersionUnderTheChecksumsOfAnother(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+	script, hooks := read(t, target, ".cursor", "install-harness.sh"), read(t, target, ".cursor", "hooks.json")
+	if err := os.Remove(filepath.Join(target, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0"})
+	if err == nil {
+		t.Fatal("apply changed the version and left the checksums of the other")
+	}
+	for _, want := range []string{"--harness-checksums", testRelease, "v1.3.0"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the error does not name %q: %v", want, err)
+		}
+	}
+	if read(t, target, ".cursor", "install-harness.sh") != script || read(t, target, ".cursor", "hooks.json") != hooks {
+		t.Error("apply rewrote the script or the hooks before refusing")
+	}
+	if exists(target, "AGENTS.md") {
+		t.Error("apply wrote the rules before refusing")
+	}
+	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
+		t.Error("the pinned checksums changed")
+	}
+}
+
+func TestApplyReplacesThePinnedChecksumsWithTheOnesItIsGiven(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+
+	// A file saved on Windows is written with the line endings of the script.
+	given := checksumsFile(t, strings.ReplaceAll(checksumsOf("b"), "\n", "\r\n"))
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0", HarnessChecksums: given})
+
+	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("b") {
+		t.Errorf("pinned checksums = %q", got)
+	}
+	if !strings.Contains(read(t, target, ".cursor", "install-harness.sh"), `VERSION="v1.3.0"`) {
+		t.Error("the script does not install the new version")
+	}
+}
+
+// Pinning is also how a project starts: the option writes the file.
+func TestApplyPinsTheChecksumsOfAProjectThatHadNone(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, checksumsOf("c"))})
+	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("c") {
+		t.Errorf("pinned checksums = %q", got)
+	}
+}
+
+func TestApplyKeepsThePinnedChecksumsOfTheSameVersion(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
+		t.Error("the pinned checksums changed")
+	}
+	// A build that is not a release downloads nothing and changes nothing.
+	mustRun(t, target, Options{Stacks: []string{"react"}})
+	if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
+		t.Error("a build without a version changed the pinned checksums")
+	}
+}
+
+// Checksums pinned before the script exists belong to no known version.
+func TestApplyRefusesPinnedChecksumsOfAnUnknownVersion(t *testing.T) {
+	target := t.TempDir()
+	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+	if err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease}); err == nil || !strings.Contains(err.Error(), "--harness-checksums") {
+		t.Errorf("err = %v, want one that asks for the checksums", err)
+	}
+	if exists(target, "AGENTS.md") {
+		t.Error("apply wrote before refusing")
+	}
+}
+
+func TestApplyRefusesChecksumsItCannotUse(t *testing.T) {
+	missingAsset := strings.Join(strings.Split(checksumsOf("a"), "\n")[1:], "\n")
+	for name, content := range map[string]string{
+		"empty":                "",
+		"not checksums":        "hello\n",
+		"a short hash":         strings.Replace(checksumsOf("a"), strings.Repeat("a", 64), strings.Repeat("a", 63), 1),
+		"a hash that is not":   strings.Replace(checksumsOf("a"), strings.Repeat("a", 64), strings.Repeat("z", 64), 1),
+		"a binary is missing":  missingAsset,
+		"a line with one word": checksumsOf("a") + strings.Repeat("a", 64) + "\n",
+		"a binary named twice": checksumsOf("a") + strings.Repeat("b", 64) + "  harness-linux-amd64\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			target := t.TempDir()
+			err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, content)})
+			if err == nil {
+				t.Fatal("apply accepted the file")
+			}
+			if exists(target, "AGENTS.md") || exists(target, ".cursor") {
+				t.Error("apply wrote before refusing")
+			}
+		})
+	}
+
+	target := t.TempDir()
+	if err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: filepath.Join(t.TempDir(), "none.txt")}); err == nil || exists(target, "AGENTS.md") {
+		t.Errorf("a file that is not there: err = %v", err)
+	}
+}
+
+// The checksums are of a release and only the environment of Cursor uses
+// them: given anywhere else they would be dropped without a word.
+func TestApplyRefusesChecksumsNothingWouldUse(t *testing.T) {
+	given := checksumsFile(t, checksumsOf("a"))
+	for name, opts := range map[string]Options{
+		"no version": {Stacks: []string{"react"}, HarnessChecksums: given},
+		"no cursor":  {Stacks: []string{"react"}, Harnesses: []string{"claude-code"}, HarnessVersion: testRelease, HarnessChecksums: given},
+	} {
+		target := t.TempDir()
+		if err := run(t, target, opts); err == nil || !strings.Contains(err.Error(), "--harness-checksums") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+		if exists(target, "AGENTS.md") {
+			t.Errorf("%s: apply wrote before refusing", name)
+		}
+	}
+}
+
+// The checksums the project already pins, given back for another version,
+// would leave exactly the script and the checksums that do not match.
+func TestApplyRefusesTheOldChecksumsForANewVersion(t *testing.T) {
+	target := t.TempDir()
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+	write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+	script := read(t, target, ".cursor", "install-harness.sh")
+
+	for name, given := range map[string]string{
+		"the pinned file itself": filepath.Join(target, filepath.FromSlash(pinnedChecksums)),
+		"a copy of it":           checksumsFile(t, strings.ReplaceAll(checksumsOf("a"), "\n", "\r\n")),
+	} {
+		err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0", HarnessChecksums: given})
+		if err == nil || !strings.Contains(err.Error(), testRelease) {
+			t.Errorf("%s: err = %v, want a refusal that names %s", name, err, testRelease)
+		}
+		if read(t, target, ".cursor", "install-harness.sh") != script {
+			t.Fatalf("%s: the script changed", name)
+		}
+	}
+	// For the version they are of, the same checksums are just pinned again.
+	mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, checksumsOf("a"))})
+}
+
+// The script and the checksums change together. When the checksums cannot be
+// written the script goes back, so a failed update never leaves the script of
+// one version over the checksums of another, which nothing would notice
+// until a machine installs nothing.
+func TestAFailedUpdateLeavesTheScriptAndTheChecksumsTogether(t *testing.T) {
+	failChecksums := func(t *testing.T) {
+		t.Helper()
+		real := rename
+		rename = func(from, to string) error {
+			if filepath.Base(to) == filepath.Base(pinnedChecksums) {
+				return errors.New("the disk is full")
+			}
+			return real(from, to)
+		}
+		t.Cleanup(func() { rename = real })
+	}
+
+	t.Run("an update", func(t *testing.T) {
+		target := t.TempDir()
+		mustRun(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease})
+		write(t, checksumsOf("a"), target, filepath.FromSlash(pinnedChecksums))
+		script := read(t, target, ".cursor", "install-harness.sh")
+
+		failChecksums(t)
+		err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: "v1.3.0", HarnessChecksums: checksumsFile(t, checksumsOf("b"))})
+		if err == nil || !strings.Contains(err.Error(), "the disk is full") {
+			t.Fatalf("err = %v, want the failed write", err)
+		}
+		if read(t, target, ".cursor", "install-harness.sh") != script {
+			t.Error("the script names the new version and its checksums were not written")
+		}
+		if got := read(t, target, filepath.FromSlash(pinnedChecksums)); got != checksumsOf("a") {
+			t.Error("the pinned checksums changed")
+		}
+	})
+
+	t.Run("a first install", func(t *testing.T) {
+		target := t.TempDir()
+		failChecksums(t)
+		if err := run(t, target, Options{Stacks: []string{"react"}, HarnessVersion: testRelease, HarnessChecksums: checksumsFile(t, checksumsOf("a"))}); err == nil {
+			t.Fatal("apply did not report the failed write")
+		}
+		if exists(target, ".cursor", "install-harness.sh") {
+			t.Error("a script was left without the checksums the project asked to pin")
+		}
+	})
 }

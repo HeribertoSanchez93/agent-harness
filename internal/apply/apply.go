@@ -34,6 +34,9 @@ type Options struct {
 	// machine that does not have harness; empty when this harness was not
 	// built from a release, and then no environment is written.
 	HarnessVersion string
+	// HarnessChecksums is the checksums.txt of that release, which the
+	// project pins; empty leaves what the project has.
+	HarnessChecksums string
 }
 
 // stackChecks is stacks/<stack>/checks.json: the checks a stack turns on.
@@ -48,6 +51,8 @@ type stackChecks struct {
 	// release is Options.HarnessVersion, for the harness that writes an
 	// environment. It does not come from a stack.
 	release string
+	// checksums is Options.HarnessChecksums, for that same harness.
+	checksums string
 }
 
 var stackName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -71,6 +76,16 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		return err
 	}
 	enabled.release = opts.HarnessVersion
+	if opts.HarnessChecksums != "" {
+		// Checksums nothing would use must not look like they were pinned.
+		switch {
+		case opts.HarnessVersion == "":
+			return errors.New("--harness-checksums needs a released version and this harness is not one: add --harness-version vX.Y.Z")
+		case !installs(installers, "cursor"):
+			return errors.New("--harness-checksums is only used by cursor, which was not chosen")
+		}
+		enabled.checksums = opts.HarnessChecksums
+	}
 	rules, err := mergedRules(files, opts.Stacks)
 	if err != nil {
 		return err
@@ -166,6 +181,9 @@ func Run(files fs.FS, opts Options, out io.Writer) error {
 		if installers[i].name == "cursor" {
 			if opts.HarnessVersion != "" {
 				fmt.Fprintf(out, "  environment: %s installs harness %s on a new machine\n", environmentFile, opts.HarnessVersion)
+				if opts.HarnessChecksums != "" {
+					fmt.Fprintf(out, "  checksums: %s pins the binaries of harness %s\n", pinnedChecksums, opts.HarnessVersion)
+				}
 			} else if _, err := os.Stat(filepath.Join(opts.Target, filepath.FromSlash(installScript))); err == nil {
 				fmt.Fprintf(out, "  %s left as it was: this harness is not a released version\n", environmentFile)
 			} else {
